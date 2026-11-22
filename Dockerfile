@@ -10,9 +10,19 @@ COPY . .
 # VERSION 由 CI/CD 传入,通常为 `git describe --tags --always --dirty` 的输出
 # COMMIT 为 `git rev-parse --short HEAD`
 # 本地默认 dev
+#
+# ⚠️ STAGE6:加一层 shell 兜底 —— ARG 传空字符串时,`-X ...Version=` 会把版本号
+# 写成空串(而不是保留 Go 里的 "dev" 默认值),导致程序里版本号显示为空。
+# 这里显式判空,空则用 dev。
 ARG VERSION=dev
 ARG COMMIT=dev
-RUN CGO_ENABLED=0 GOOS=linux go build \
+# `${VERSION:-dev}` 的语义:变量未设置**或为空串**时都取 dev。
+# 这正是需要的 —— ARG 被显式传成空串时,`-X ...Version=` 会把版本号写成空,
+# 而不是保留 Go 里的 "dev" 默认值,导致程序里版本号显示为空。
+RUN VERSION="${VERSION:-dev}" \
+    && COMMIT="${COMMIT:-dev}" \
+    && echo "构建版本: VERSION=$VERSION COMMIT=$COMMIT" \
+    && CGO_ENABLED=0 GOOS=linux go build \
     -ldflags "-X github.com/volcano-tts/tts-api/version.Version=${VERSION} \
               -X github.com/volcano-tts/tts-api/version.Commit=${COMMIT}" \
     -o tts-api .

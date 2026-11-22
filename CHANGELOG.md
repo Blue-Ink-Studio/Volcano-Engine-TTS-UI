@@ -2,6 +2,102 @@
 
 本项目的所有重要变更都记录在本文档。版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.3.0] - 2026-11-22
+
+### 多服务商聚合(渠道即模型)· 自助门户与计费 · 用户体系 · 安全加固
+
+> 本版本包含 STAGE4 / STAGE5 / STAGE6 三个大块,以及一轮外部安全审计后的加固。
+> **破坏性变更较多**,升级前请先读 [升级说明](#升级说明)。
+>
+> 契约文档:[STAGE4 门户与计费](docs/STAGE4_PORTAL_BILLING_PLAN.md) ·
+> [STAGE5 Setup 与角色](docs/STAGE5_SETUP_ROLES_PLAN.md) ·
+> [STAGE6 多服务商聚合](docs/STAGE6_MULTI_PROVIDER_PLAN.md)
+
+#### 新增
+
+**多服务商聚合(STAGE6)**
+
+- **「渠道即模型」**:`channel.name` 就是 OpenAI 侧的 `model` 名(超管自定),
+  渠道内的音色就是 `voice`。请求 `model=<渠道名>&voice=<渠道内音色>` → 精确命中渠道 → 合成。
+- **OpenAI 适配器**(`adapter/openai`):支持 `tts-1` / `tts-1-hd`;
+  对外 `ogg_opus` → 上游 `opus`(OpenAI 的 opus 即 OGG/Opus 容器);
+  `aac`/`flac` 降级 mp3;固定 24kHz。
+- **Azure Speech 适配器**(`adapter/azure`):SSML + `Ocp-Apim-Subscription-Key` + region;
+  `wav` 取 `riff-24khz-16bit-mono-pcm`(已含 RIFF 头)、`pcm` 剥头、其余降级 mp3;固定 24kHz。
+- **音色归属渠道**:`voices.channel_id` + 复合唯一 `(channel_id, name)`
+  ⇒ **同名音色可跨渠道共存**;渠道级默认音色 `channels.default_voice`。
+- `GET /api/admin/providers`:返回已注册的上游适配器名(渠道页 provider 下拉的数据源)。
+
+**自助门户与计费(STAGE4)**
+
+- **用户门户 `/portal`**:余额卡、令牌管理、用量与流水、充值码兑换。
+- **钱包制计费**:扣费源从 `tokens.remain_quota` 迁到 **`users.balance`**;
+  三段式 `预扣 → 结算 → 退款`;`usage.status` 单向状态机(0 预扣 / 1 结算 / 2 退款)。
+- **用户 API Token**:库内只存 sha256 哈希,明文仅创建时一次性返回。
+- 管理端:用户列表与详情、充值/扣款、重置密码、充值码生成与核销。
+
+**用户体系(STAGE5)**
+
+- **Setup 改版**:安装流程收敛为「注册超管」——`POST /api/setup` 只收
+  `{token, admin:{name,password}}`,单事务创建 `role=owner` 的超管。
+  渠道凭证与音色改为建站后在渠道管理页添加。
+- **角色体系**:`role` ∈ `owner` / `admin` / `user` 是唯一真源;
+  `is_admin` 列保留但**冻结**(运行期不再读)。owner 唯一且可转让(原子事务)。
+- **分组埋点**:`users.user_group` 与 `channels.channel_group`(CSV 组集合)。
+  **本期只落数据、不参与路由** —— 组隔离启用排在下期。
+
+**工程与安全**
+
+- **恢复 CI 质量门**(`ci.yml`):build / vet / **gofmt 零容忍** / test / **test -race**;
+  测试源码**纳入版本管理**(此前被 `.gitignore` 排除,导致 CI 的 test 步骤空转)。
+- **登录限流三层防护**:账号维度锁(5 次/15min)+ **IP 维度锁**(20 次/15min)+
+  **容量与过期上限**(1 万条/表 + 后台定期清理)。
+  原实现只有账号维度且 map 只增不减 ⇒ 既可被用来**锁死任意账号**,也能被海量随机用户名**撑爆内存**。
+- **`base_url` SSRF 防护**:拒绝非 http(s) scheme、回环/私有/链路本地(含云元数据
+  `169.254.169.254`)/组播地址;域名**解析 DNS 后再判定**。建渠道时校验 + adapter 运行时兜底。
+- **管理/自助接口限流**:`/api/admin/*`、`/api/me/*`、`/api/auth/*` 走宽松限流(600 次/分钟/IP)。
+- **全局 panic 恢复**:单次请求的 panic 不再终止整个进程(改为打日志 + 回 500)。
+- **上游 Transport 统一**:三个 adapter 共用一份连接池与 TLS 握手超时配置。
+
+#### 变更(Breaking Change)
+
+- **`model` 成为 `/v1/audio/speech` 的必填参数**:
+  不带 → `400 model_required`;未命中渠道 → `400 unknown_model`。
+- **音色 CRUD 改按 id 寻址**:`DELETE/PATCH /api/voices/{name}` → `/{id}`。
+  (同名音色跨渠道合法后,`name` 已无法定位唯一行。)
+- **创建音色必须带 `channel_id`**:`POST /api/voices` 缺它 → `400 invalid_channel`。
+- **废弃全局 `settings.default_speaker`**:改为渠道级 `channels.default_voice`。
+  旧前端若仍提交该字段,**静默忽略 + WARN**(不报错)。
+- **退役 `TTS_ADMIN_KEY` / `auth_key` / `OPENAI_TTS_API_KEY`**:业务凭证只来自用户自建令牌。
+  (前提:当时无生产环境,故未做过渡兼容。)
+- **`/health` 在 normal 模式不再返回 503**:此前因"全局 TTS 必填项"判定恒不成立而**永久 503**
+  (K8s readiness / Docker HEALTHCHECK 恒红),现已改为只判 store 是否就绪。
+- **`GET /api/admin/settings` 不再返回 `config_status`**(该字段只承载上面那个判定)。
+- **`GET /api/setup/status` 转匿名**;`/api/setup/prefill` 移除。
+- **数据库 schema v6 → v7**:`voices` 表**重建**(去掉表级 `UNIQUE(name)`、新增 `channel_id`),
+  `channels` 新增 `default_voice`。
+  ⚠️ **历史音色会被清空**(当时无生产环境),升级后需按渠道重建。
+
+#### 修复
+
+- 删渠道现在**级联删除**该渠道的音色(此前留下永远路由不到的孤儿行)。
+- provider 的 `scope` 键名由 **adapter 自己**归一化(azure 的 `region` 不再被塞进 `resource_id`)。
+- 管理端侧边栏的版本号显示(此前因 `mountShell` 拿到空快照而恒显示 `v—`)。
+- Docker 镜像的版本号注入:补兜底(参数为空时不再写成空串)、
+  补**tag 与代码一致性校验**(tag 被重写过时直接失败,不再产出"标签与内容不符"的镜像)、
+  镜像 label 与 tag 的版本号口径统一。
+
+#### 升级说明
+
+1. **备份数据库**(`tts.db` 及 `-wal`/`-shm`)。
+2. **升级二进制/镜像**。数据库 schema 会自动迁移到 v7。
+3. ⚠️ **音色被清空**:到渠道管理页按渠道重建音色,并为每个渠道设置默认音色。
+4. **建渠道时补齐凭据**:渠道的 `api_key` 与 `scope`(火山 `resource_id` / Azure `region`)。
+5. **业务调用改带 `model`**:值为渠道名。
+6. **前端**:旧前端调 `/api/voices/{name}` 会 404,需改用 `/{id}`。
+
+---
+
 ## [0.2.4] - 2026-10-04
 
 ### 路由鉴权架构升级 · 健康/指标端点收口 · 管理入口迁移

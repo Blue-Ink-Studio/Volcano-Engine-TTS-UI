@@ -221,6 +221,30 @@
             if (typeof options.onLogout === 'function') options.onLogout();
             else location.href = '/dashboard/login';
         });
+
+        // ★ STAGE6:回填侧边栏版本号。
+        //
+        // 问题:mountShell 的调用方通常在**页面数据到达之前**就调用它
+        // (各页面:mountShell({overview: overview.value}) 而 overview.value
+        // 此时还是 {}),而 slot.outerHTML = `...` 是一次性写 HTML ——
+        // 之后 overview.value 更新了,这一行也不会变。
+        //
+        // 修法:shell 自己拉一次概览并回填。不依赖调用方的时序,
+        // 且对所有 admin 页面通用(voices/channels/users/settings… 都能拿到版本号)。
+        //
+        // 失败时静默 —— 版本号是锦上添花,拉不到不该影响页面其它部分。
+        const fillVersion = async () => {
+            try {
+                const ov = (await http.get('/admin/overview')).data || {};
+                const el = document.querySelector('#admin-sidebar-panel .brand-version');
+                if (el && ov.version) {
+                    el.textContent = 'v' + escapeHTML(ov.version) + ' · ' + escapeHTML(ov.mode || '');
+                }
+            } catch (e) {
+                // 未登录 / 无权限 / 网络问题:静默,侧边栏保持默认文案
+            }
+        };
+        fillVersion();
         return {};
     };
 
