@@ -30,15 +30,37 @@ var adminVoicesHTML []byte
 //go:embed admin-settings.html
 var adminSettingsHTML []byte
 
+//go:embed admin-channels.html
+var adminChannelsHTML []byte
+
+//go:embed admin-users.html
+var adminUsersHTML []byte
+
+//go:embed admin-user.html
+var adminUserHTML []byte
+
 //go:embed admin.css
 var adminCSS []byte
 
 //go:embed admin-shell.js
 var adminShellJS []byte
 
+// STAGE4 新增页面资源。
+//
+//go:embed register.html
+var registerHTML []byte
+
+//go:embed portal.html
+var portalHTML []byte
+
+//go:embed portal-shell.js
+var portalShellJS []byte
+
 // Setup 返回主路由。
 // 中间件顺序(由外向内):
-//   SecurityHeaders → InstallGuard → RateLimit → ConcurrencyLimit → Logger → handler
+//
+//	SecurityHeaders → InstallGuard → RateLimit → ConcurrencyLimit → Logger → handler
+//
 // 关键: InstallGuard 必须在 RateLimit 之前,避免安装模式被限流计数污染。
 //
 // /admin 和 /api/admin/* 都加 RequireAdmin;InstallGuard 不预先放行(让安装模式下
@@ -46,8 +68,22 @@ var adminShellJS []byte
 func Setup() *mux.Router {
 	r := mux.NewRouter()
 
+	// STAGE6(P3-2):panic 恢复必须装在**最外层** —— 装在中间件链的最后
+	// 只能兜住 handler 里的 panic,兜不住中间件自身的 panic。
+	//
+	// 效果:单次请求的 panic 不再终止整个进程(那会让所有在线用户的服务
+	// 瞬间中断),只影响那一个请求 —— 打日志 + 回 500。
+	r.Use(middleware.PanicRecovery)
 	r.Use(middleware.SecurityHeaders)
-	r.Use(middleware.InstallGuard(installer.GetMode))
+	// STAGE5:setup 安装页复用管理端静态资源(/dashboard/admin.css)。InstallGuard 在 setup
+	// 模式只放行 /setup、/api/setup、/static/,若不额外放行,安装页引用的 admin.css 会被 503。
+	// 这里精确放行静态资源路径(无敏感信息);动态页面(/dashboard、/portal 等)仍被各自
+	// handler 的鉴权中间件拦截,安装模式下照旧 302 跳 /setup。
+	r.Use(middleware.InstallGuard(installer.GetMode,
+		"/dashboard/admin.css", "/dashboard/admin-shell.js",
+		"/admin/admin.css", "/admin/admin-shell.js",
+		"/portal/admin.css", "/portal/admin-shell.js", "/portal/portal-shell.js",
+	))
 	r.Use(middleware.RateLimitWithMetrics)
 	r.Use(middleware.ConcurrencyLimitWithMetrics)
 	r.Use(middleware.Logger)
@@ -73,8 +109,10 @@ func Setup() *mux.Router {
 		_, _ = w.Write(setupHTML)
 	}).Methods("GET")
 	// v0.3.0:安装状态不再匿名暴露(原本 normal 模式下仍返回 {installed, mode})
-	r.Handle("/api/setup/status", middleware.RequireAdmin(http.HandlerFunc(controller.SetupStatusHandler))).Methods("GET")
-	r.HandleFunc("/api/setup/prefill", controller.SetupPrefillHandler).Methods("GET")
+	// STAGE5:/api/setup/status 改为**匿名**(契约 §7)—— setup.html 必须在未登录状态
+	// 判模式;它只回 {installed, mode} 两个字段,不含任何敏感信息。
+	r.HandleFunc("/api/setup/status", controller.SetupStatusHandler).Methods("GET")
+	// /api/setup/prefill 已删除(STAGE5 §7):setup 不再有可预填的字段。
 	r.HandleFunc("/api/setup", controller.SetupSubmitHandler).Methods("POST")
 
 	// ===== v0.3.0 阶段 3:管理面板入口从 /admin 迁至 /dashboard =====
@@ -89,10 +127,25 @@ func Setup() *mux.Router {
 	// 管理入口统一到 /dashboard,该预览页迁到 /dashboard/status 作为"详细状态"视图。
 	r.Handle("/dashboard", htmlAwareAdmin(serveAdmin(adminHTML))).Methods("GET")
 	r.Handle("/dashboard/voices", htmlAwareAdmin(serveAdmin(adminVoicesHTML))).Methods("GET")
+	r.Handle("/dashboard/channels", htmlAwareAdmin(serveAdmin(adminChannelsHTML))).Methods("GET")
+	// 阶段 3b:多用户管理(列表页 + 详情页?id=N)
+	r.Handle("/dashboard/users", htmlAwareAdmin(serveAdmin(adminUsersHTML))).Methods("GET")
+	r.Handle("/dashboard/user", htmlAwareAdmin(serveAdmin(adminUserHTML))).Methods("GET")
 	r.Handle("/dashboard/settings", htmlAwareAdmin(serveAdmin(adminSettingsHTML))).Methods("GET")
 	r.Handle("/dashboard/status", htmlAwareAdmin(serveAdmin(dashboardHTML))).Methods("GET")
 	// 登录页无数据,保持公开(否则无法登录)
 	r.HandleFunc("/dashboard/login", serveAdmin(adminLoginHTML)).Methods("GET")
+
+	// ===== STAGE4:统一登录页别名 + 注册页 + 普通用户门户 =====
+	//
+	// /login = /dashboard/login 的别名(决策 D15/D7):同一个升级后的双 tab 页面。
+	r.HandleFunc("/login", serveAdmin(adminLoginHTML)).Methods("GET")
+	// 注册页公开:能否注册由 GET /api/auth/register-status 决定(决策 D22)。
+	r.HandleFunc("/register", serveAdmin(registerHTML)).Methods("GET")
+	// 门户页面壳公开(决策 X10):壳里不含任何数据,数据全部来自 JWT 网关后的
+	// /api/me/*。理由与 /dashboard 相同 —— 登录态存 sessionStorage、不随请求发送,
+	// 服务端无从判断是否已登录,强行 401 会把"打开页面看到登录视图"变成"打开就报错"。
+	r.HandleFunc("/portal", serveAdmin(portalHTML)).Methods("GET")
 
 	// 静态资源:迁到 /dashboard/ 下,同时**保留 /admin/ 旧路径为别名**,
 	// 这样过渡期内新旧页面都能正确加载样式与脚本,不会出现"页面能开但丢样式"。
@@ -109,6 +162,16 @@ func Setup() *mux.Router {
 	r.HandleFunc("/admin/admin.css", serveCSS).Methods("GET")
 	r.HandleFunc("/admin/admin-shell.js", serveShellJS).Methods("GET")
 
+	// STAGE4:门户侧静态资源。
+	// portal.html / register.html 引用 /portal/admin.css,并与 admin 页共用
+	// admin-shell.js(凭证槽、axios 实例、toast 只有一份实现,避免两套漂移)。
+	r.HandleFunc("/portal/admin.css", serveCSS).Methods("GET")
+	r.HandleFunc("/portal/admin-shell.js", serveShellJS).Methods("GET")
+	r.HandleFunc("/portal/portal-shell.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(portalShellJS)
+	}).Methods("GET")
+
 	// 旧入口永久重定向(页面用 301 是正确的;API 路径**不用**重定向,见下方别名说明)
 	r.HandleFunc("/admin", func(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, "/dashboard", http.StatusMovedPermanently)
@@ -124,12 +187,12 @@ func Setup() *mux.Router {
 	}).Methods("GET")
 
 	// /api/admin/overview (鉴权)
-	r.Handle("/api/admin/overview", middleware.RequireAdmin(http.HandlerFunc(controller.AdminOverviewHandler))).Methods("GET")
+	r.Handle("/api/admin/overview", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminOverviewHandler))).Methods("GET")
 	// /api/admin/metrics (鉴权);返 Prometheus 文本
-	r.Handle("/api/admin/metrics", middleware.RequireAdmin(http.HandlerFunc(controller.AdminMetricsHandler))).Methods("GET")
+	r.Handle("/api/admin/metrics", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminMetricsHandler))).Methods("GET")
 	// v0.3.0:详细健康数据的鉴权版(面板与运维用)。
 	// 与根路径 /health 的区别:这里始终注册且强制鉴权;根路径 /health 默认 404。
-	r.Handle("/api/admin/health", middleware.RequireAdmin(http.HandlerFunc(controller.HealthHandler))).Methods("GET")
+	r.Handle("/api/admin/health", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.HealthHandler))).Methods("GET")
 
 	// /api/voices 音色 CRUD (鉴权)
 	//
@@ -142,31 +205,97 @@ func Setup() *mux.Router {
 	//   - 308 能保留方法,但对非浏览器脚本仍是行为变化,且多一次往返
 	//   - 别名让新旧路径都能直接用,零往返、零破坏,老脚本完全无感
 	// 旧别名计划在后续版本移除。
-	r.Handle("/api/admin/voices", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoicesListHandler))).Methods("GET")
-	r.Handle("/api/admin/voices", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoiceCreateHandler))).Methods("POST")
-	r.Handle("/api/admin/voices/{name}", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoiceDeleteHandler))).Methods("DELETE")
-	r.Handle("/api/admin/voices/{name}/toggle", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoiceToggleHandler))).Methods("PATCH")
+	// STAGE6(M3):voice 改为**按 id** 寻址 —— 同名音色可属不同渠道,
+	// `{name}` 已无法定位唯一行(契约 §8.1)。
+	r.Handle("/api/admin/voices", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoicesListHandler))).Methods("GET")
+	r.Handle("/api/admin/voices", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoiceCreateHandler))).Methods("POST")
+	r.Handle("/api/admin/voices/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoiceDeleteHandler))).Methods("DELETE")
+	r.Handle("/api/admin/voices/{id:[0-9]+}/toggle", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoiceToggleHandler))).Methods("PATCH")
 
-	r.Handle("/api/voices", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoicesListHandler))).Methods("GET")
-	r.Handle("/api/voices", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoiceCreateHandler))).Methods("POST")
-	r.Handle("/api/voices/{name}", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoiceDeleteHandler))).Methods("DELETE")
-	r.Handle("/api/voices/{name}/toggle", middleware.RequireAdmin(http.HandlerFunc(controller.AdminVoiceToggleHandler))).Methods("PATCH")
+	r.Handle("/api/voices", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoicesListHandler))).Methods("GET")
+	r.Handle("/api/voices", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoiceCreateHandler))).Methods("POST")
+	r.Handle("/api/voices/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoiceDeleteHandler))).Methods("DELETE")
+	r.Handle("/api/voices/{id:[0-9]+}/toggle", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminVoiceToggleHandler))).Methods("PATCH")
+
+	// STAGE6:已注册的上游适配器列表(渠道页 provider 下拉的数据源)。
+	r.Handle("/api/admin/providers", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.AdminProvidersHandler))).Methods("GET")
 
 	// /api/settings 全局设置 (鉴权) — M3
 	// 同样:/api/admin/settings 为正式路径,/api/settings 为过渡期别名。
 	// 注意更长的 /api/admin/settings/admin-key 必须**先注册**(mux 按注册顺序取首个匹配)。
-	r.Handle("/api/admin/settings/admin-key", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsAdminKeyHandler))).Methods("PUT")
-	r.Handle("/api/admin/settings", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
-	r.Handle("/api/admin/settings", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
-	r.Handle("/api/admin/settings/api-key", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
-	r.Handle("/api/admin/settings/auth-key", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsAuthKeyHandler))).Methods("PUT")
+	r.Handle("/api/admin/settings/admin-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAdminKeyHandler))).Methods("PUT")
+	r.Handle("/api/admin/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
+	r.Handle("/api/admin/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
+	r.Handle("/api/admin/settings/api-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
+	// STAGE5:`auth_key` 已退役(契约 §8)—— 它的两条写入路由(admin 前缀与过渡别名)一并下线。
+	// 业务鉴权现在只看 tokens 表(用户自建令牌);管理鉴权看 owner JWT 或 admin_key。
 
-	r.Handle("/api/settings", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
-	r.Handle("/api/settings", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
-	r.Handle("/api/settings/api-key", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
-	r.Handle("/api/settings/auth-key", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsAuthKeyHandler))).Methods("PUT")
-	r.Handle("/api/settings/admin-key", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsAdminKeyHandler))).Methods("PUT")
-	r.Handle("/api/settings/cors", middleware.RequireAdmin(http.HandlerFunc(controller.SettingsCORSHandler))).Methods("PUT")
+	r.Handle("/api/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
+	r.Handle("/api/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
+	r.Handle("/api/settings/api-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
+	// STAGE5:`/api/settings/auth-key` 同样已下线(auth_key 退役)。
+	r.Handle("/api/settings/admin-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAdminKeyHandler))).Methods("PUT")
+	r.Handle("/api/settings/cors", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsCORSHandler))).Methods("PUT")
+
+	// ===== 阶段 2:渠道管理接口(/api/admin/channels) =====
+	// 全部套 RequireAdmin(401 code=admin_required,决策 #9);handler 内只关心业务逻辑
+	r.Handle("/api/admin/channels", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsListHandler))).Methods("GET")
+	r.Handle("/api/admin/channels", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsCreateHandler))).Methods("POST")
+	r.Handle("/api/admin/channels/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsGetHandler))).Methods("GET")
+	r.Handle("/api/admin/channels/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsUpdateHandler))).Methods("PATCH")
+	r.Handle("/api/admin/channels/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsDeleteHandler))).Methods("DELETE")
+	r.Handle("/api/admin/channels/{id:[0-9]+}/status", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsStatusHandler))).Methods("POST")
+	r.Handle("/api/admin/channels/{id:[0-9]+}/test", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.ChannelsTestHandler))).Methods("POST")
+
+	// ===== 阶段 3a/3b:用户 + 令牌 + 用量接口 =====
+	// 阶段 3a 只读;3b 补齐写操作与令牌管理(全部 RequireAdmin)。
+	// 注册顺序:更具体的子路径(/usage、/tokens)先注册,避免被 {id} 规则抢先匹配。
+	r.Handle("/api/admin/users", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersListHandler))).Methods("GET")
+	r.Handle("/api/admin/users", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersCreateHandler))).Methods("POST")
+	r.Handle("/api/admin/users/{id:[0-9]+}/usage", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UserUsageHandler))).Methods("GET")
+	r.Handle("/api/admin/users/{id:[0-9]+}/tokens", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.TokensListHandler))).Methods("GET")
+	r.Handle("/api/admin/users/{id:[0-9]+}/tokens", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.TokensCreateHandler))).Methods("POST")
+	r.Handle("/api/admin/users/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersGetHandler))).Methods("GET")
+	r.Handle("/api/admin/users/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersUpdateHandler))).Methods("PATCH")
+	r.Handle("/api/admin/users/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersDeleteHandler))).Methods("DELETE")
+	// 令牌单独按 id 操作(挂在 user 下的只有 list/create)
+	r.Handle("/api/admin/tokens/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.TokensUpdateHandler))).Methods("PATCH")
+	r.Handle("/api/admin/tokens/{id:[0-9]+}", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.TokensDeleteHandler))).Methods("DELETE")
+
+	// ===== STAGE4:认证接口(公开挂载,handler 内自行校验) =====
+	//
+	// register-status 是**公开只读**接口(决策 D22):登录/注册页要在未登录状态
+	// 知道是否显示"注册"链接,但不能让它读到 settings 全表。
+	r.HandleFunc("/api/auth/register-status", controller.RegisterStatusHandler).Methods("GET")
+	r.HandleFunc("/api/auth/register", controller.RegisterHandler).Methods("POST")
+	r.HandleFunc("/api/auth/login", controller.LoginHandler).Methods("POST")
+	// setup-password 的通道校验(本机 socket peer 或 admin_key)在 handler 内完成,
+	// 因此这里**不套** ValidateSession —— 目标用户此刻还没有可用凭证(决策 D23/D32)。
+	r.HandleFunc("/api/auth/setup-password", controller.SetupPasswordHandler).Methods("POST")
+
+	// ===== STAGE4:普通用户自助接口(仅 JWT,决策 #14) =====
+	//
+	// admin_key 在此不可用;admin 的 JWT 可用(决策 D28)。
+	r.Handle("/api/me", requireSession(controller.MeHandler)).Methods("GET")
+	r.Handle("/api/me/password", requireSession(controller.MePasswordHandler)).Methods("POST")
+	r.Handle("/api/me/tokens", requireSession(controller.MeTokensListHandler)).Methods("GET")
+	r.Handle("/api/me/tokens", requireSession(controller.MeTokensCreateHandler)).Methods("POST")
+	r.Handle("/api/me/tokens/{id:[0-9]+}", requireSession(controller.MeTokensPatchHandler)).Methods("PATCH")
+	r.Handle("/api/me/tokens/{id:[0-9]+}", requireSession(controller.MeTokensDeleteHandler)).Methods("DELETE")
+	r.Handle("/api/me/usage", requireSession(controller.MeUsageHandler)).Methods("GET")
+	r.Handle("/api/me/stats", requireSession(controller.MeStatsHandler)).Methods("GET")
+	r.Handle("/api/me/balance/logs", requireSession(controller.MeBalanceLogsHandler)).Methods("GET")
+	r.Handle("/api/me/redeem", requireSession(controller.MeRedeemHandler)).Methods("POST")
+
+	// ===== STAGE4:管理端新增(统一走 RequireAdminOrJWT) =====
+	r.Handle("/api/admin/users/{id:[0-9]+}/charge",
+		middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersChargeHandler))).Methods("POST")
+	r.Handle("/api/admin/users/{id:[0-9]+}/password-reset",
+		middleware.RequireAdminOrJWT(http.HandlerFunc(controller.UsersPasswordResetHandler))).Methods("POST")
+	r.Handle("/api/admin/redemptions",
+		middleware.RequireAdminOrJWT(http.HandlerFunc(controller.RedemptionsCreateHandler))).Methods("POST")
+	r.Handle("/api/admin/redemptions",
+		middleware.RequireAdminOrJWT(http.HandlerFunc(controller.RedemptionsListHandler))).Methods("GET")
 
 	// 业务路由
 	r.HandleFunc("/v1/audio/speech", controller.OpenaiTTSHandler).Methods("POST", "OPTIONS")
@@ -177,7 +306,7 @@ func Setup() *mux.Router {
 	//   /dashboard      管理看板(**鉴权**,见上方阶段 3 的注册处)
 	//   /api/admin/health 鉴权版详细健康数据(面板拉取用,风格与 /api/admin/* 一致)
 	r.HandleFunc("/healthz", controller.HealthzHandler).Methods("GET")
-	r.Handle("/health", middleware.RequireAdmin(http.HandlerFunc(controller.HealthHandler))).Methods("GET")
+	r.Handle("/health", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.HealthHandler))).Methods("GET")
 	r.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
 		// 安装模式下,根路径跳 /setup
 		if installer.GetMode() == installer.ModeSetup {
@@ -210,7 +339,7 @@ func Setup() *mux.Router {
 //
 // 这样既堵住了"匿名抓取健康数据",又不破坏 SPA 的登录流程。
 func htmlAwareAdmin(html http.Handler) http.Handler {
-	guarded := middleware.RequireAdmin(html)
+	guarded := middleware.RequireAdminOrJWT(html)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if acceptsHTML(r.Header.Get("Accept")) {
 			html.ServeHTTP(w, r)
@@ -240,6 +369,14 @@ func acceptsHTML(accept string) bool {
 		}
 	}
 	return false
+}
+
+// requireSession 是 /api/me/* 的挂载糖:统一套 ValidateSession(仅 JWT,决策 #14)。
+//
+// 单列一个函数是为了让 10 条自助路由的注册保持单行,避免重复 4 段,也避免
+// 将来有人误把某一条改成 RequireAdminOrJWT(那会让 admin_key 拿到用户数据)。
+func requireSession(h http.HandlerFunc) http.Handler {
+	return middleware.ValidateSession(h)
 }
 
 // serveAdmin 返回一个把 embed 的 HTML bytes 以 text/html 写出的 handler。

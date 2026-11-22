@@ -57,11 +57,61 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
 
-      - name: Extract version from git
+      # ★★★ 版本提取与校验(STAGE6 加固)★★★
+      #
+      # 背景:历史上因为"打完 tag 发现有 bug"而**重打过 tag**,而每次重打都会
+      # 触发一次本 workflow ⇒ 同一个版本号下堆积了多份**代码不同**的镜像
+      # (实测 GHCR 上 0.2.4 挂着 sha-f7c7e6e / sha-96a5254 / sha-1328705 三个 sha)。
+      # 拉同一个标签拿到的是"最后一次 push 的",未必是你想要的那份代码。
+      #
+      # 这里做两件事:
+      #   1. **兜底**:git describe 失败时不能静默变空(空 VERSION 会让
+      #      镜像标签与 label 全部退化),必须给 dev/unknown 并告警。
+      #   2. **校验**:若当前 commit 上**没有任何 tag 指向它**
+      #      (describe 带 -g<hash> 或 -dirty 后缀),说明这是"重打 tag 之前"
+      #      的代码 —— 构建它会产出"标签说 0.2.4、内容却是另一份代码"的镜像。
+      #      与其产出一个骗人的镜像,不如**直接失败**并说明原因。
+      - name: Extract and verify version from git
         id: version
         run: |
-          echo "version=$(git describe --tags --always --dirty)" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          DESCRIBE="$(git describe --tags --always --dirty 2>/dev/null || true)"
+          COMMIT="$(git rev-parse --short HEAD 2>/dev/null || true)"
+          if [ -z "$DESCRIBE" ]; then
+            echo "::warning::git describe 失败,退回 dev"
+            DESCRIBE="dev"
+          fi
+          if [ -z "$COMMIT" ]; then
+            echo "::warning::git rev-parse 失败,退回 unknown"
+            COMMIT="unknown"
+          fi
+
+          # 校验:tag 必须**正好指向**当前 commit。
+          # git describe 在"当前 commit 被 tag 指向"时输出纯 tag 名(v0.3.0);
+          # 若输出带 -N-g<hash>(落后 N 个提交)或 -dirty,则说明没有 tag 指向它。
+          case "$DESCRIBE" in
+            *-g[0-9a-f]*|*-dirty)
+              echo "::error::当前 commit ($COMMIT) 没有 tag 指向它(describe='$DESCRIBE')"
+              echo "::error::这通常意味着 tag 被重写过 —— 此时构建会产出「标签版本与镜像内容不符」的镜像。"
+              echo "::error::请改用新的递增版本号(如 v0.3.1)重新打 tag,而不是重打同名 tag。"
+              exit 1
+              ;;
+          esac
+
+          # semver 版本(用于镜像 tag 与 label 的统一口径)
+          SEMVER="${DESCRIBE#v}"
+          SEMVER="${SEMVER%%-*}"
+          case "$SEMVER" in
+            [0-9]*.[0-9]*.[0-9]*) : ;;
+            *)
+              echo "::warning::版本 '$DESCRIBE' 不是合法 semver,镜像标签将只使用 sha"
+              SEMVER="" ;;
+          esac
+
+          echo "version=$DESCRIBE"      >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT"        >> "$GITHUB_OUTPUT"
+          echo "semver=$SEMVER"        >> "$GITHUB_OUTPUT"
+          echo "::notice::构建版本 VERSION=$DESCRIBE SEMVER=$SEMVER COMMIT=$COMMIT"
 
       - name: Extract Docker metadata
         id: meta
@@ -74,13 +124,18 @@ jobs:
             name=${{ env.REGISTRY }}/${{ github.repository }}
             name=docker.io/${{ env.DOCKERHUB_USERNAME }}/ttshub,enable=${{ env.DOCKERHUB_USERNAME != '' }}
           tags: |
+            # ★ 标签口径统一为 semver(与二进制内 VERSION、label 一致)
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            # ★ sha 标签永远保留:它是唯一可靠的"这份代码是谁"的标识
             type=sha,format=short
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.revision=${{ steps.version.outputs.commit }}
+            org.opencontainers.image.vendor=volcano-tts
+            # ★ 补一个纯 semver 的 label:便于按版本号检索镜像
+            io.ttshub.version=${{ steps.version.outputs.semver }}
 
       - name: Build and push
         uses: docker/build-push-action@v6
