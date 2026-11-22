@@ -279,6 +279,34 @@
             if (window.innerWidth > 760 && document.body.classList.contains('sidebar-open')) setSidebarOpen(false);
         });
 
+        // ★ STAGE6:回填侧边栏版本号。
+        //
+        // 问题:mountShell 的调用方通常在**页面数据到达之前**就调用它
+        // (admin.html:mountShell({overview: overview.value}) 而 overview.value
+        // 此时还是 {}),而 slot.outerHTML = `...` 是一次性写 HTML ——
+        // 之后 overview.value 更新了,这一行也不会变 ⇒ 侧边栏永远显示 "v—"。
+        //
+        // 仪表盘卡片里的版本号是好的,因为它用 Vue 模板 {{ overview.version }}
+        // 走的是响应式绑定。
+        //
+        // 修法:shell 自己拉一次概览并回填。不依赖调用方的时序,
+        // 且对所有 admin 页面通用(voices/channels/users/settings… 都能拿到版本号)。
+        //
+        // 注意:失败时**保持原样**("v—"),不显示错误 —— 版本号是锦上添花,
+        // 拉不到不该影响页面其它部分。
+        const fillVersion = async () => {
+            try {
+                const ov = (await http.get('/admin/overview')).data || {};
+                const el = document.querySelector('#admin-sidebar-panel .brand-version');
+                if (el && ov.version) {
+                    el.textContent = `v${ov.version} · ${ov.mode || '...'}`;
+                }
+            } catch (e) {
+                // 未登录 / 无权限 / 网络问题:静默,侧边栏保持 "v—"
+            }
+        };
+        fillVersion();
+
         return {};
     };
 
@@ -294,7 +322,6 @@
             throw e;
         }
     };
-
     // ② 账号密码 → JWT(X23)
     //   成功 → 写槽(返回的 token),返回 { token, is_admin, name }
     //   need_setup_password=true → **绝不写入任何凭证**,按原样返回 D29 标记
