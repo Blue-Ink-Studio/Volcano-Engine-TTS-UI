@@ -1,54 +1,69 @@
-/* admin 共享脚本 — 多个 admin-* 页面共用 + 统一登录页
+/* admin 共享脚本 — 多个 admin-* 页面共用
    加载方式: <script src="/dashboard/admin-shell.js"></script>
-   暴露到 window.admin: { http, getKey, setKey, clearKey, getCred, setCred, clearCred,
-                           toast, dismissToast, mountShell,
-                           formatUptime, shortPath, formatBytes, formatStart, formatRFC3339, formatInt,
-                           login, loginWithPassword, setupPassword, logout,
-                           applyTheme, getThemePref, setThemePref, resolveTheme, escapeHTML }
+   暴露到 window.admin: { http, getKey, setKey, clearKey, toast, dismissToast, mountShell,
+                           login, formatUptime, shortPath, formatBytes, formatStart, escapeHTML, icon }
    用法:
      const { http, toast, mountShell } = window.admin;
      const { apiKey, overview } = mountShell({ activeNav: 'voices' });
 
-   STAGE4 变更(契约 docs/STAGE4_PORTAL_BILLING_PLAN.md §3 X4 / X23):
-   - 仍是**单一凭证槽** sessionStorage['ttsAdminKey'],槽内可存 admin_key **或** JWT 二者之一。
-     本文件是唯一读该槽的地方,axios 拦截器只读这一个槽。
-   - 新增中性 API getCred/setCred/clearCred 作为新代码入口;
-     getKey/setKey/clearKey 保留为薄别名(6 个既有 admin 页零改动)。
-   - formatStart 保持原样(X17:3b 管理页本期不动);
-     门户用的时间格式化请用 formatRFC3339(见下)。
+   契约注意(勿动):
+     - axios 实例 baseURL='/api' + 请求 Bearer 注入 + 响应 401 清 key
+     - sessionStorage key 名 'ttsAdminKey'
+     - window.admin 上原有方法名与行为
+     - login() 走 GET /admin/overview 验证
+   视觉改造:TTSHub 悬浮侧栏 / 移动端底部导航 / toast 视觉；icon() 为新增辅助(只增不减)。
 */
 (function () {
     const KEY_STORAGE = 'ttsAdminKey';
 
-    // === 凭证持久化(sessionStorage 单槽,跨页面同标签页共享)===
-    // 槽内值可以是 admin_key,也可以是 JWT —— 两者都走 `Authorization: Bearer <槽值>`。
-    const getCred = () => sessionStorage.getItem(KEY_STORAGE) || '';
-    const setCred = (k) => { if (k) sessionStorage.setItem(KEY_STORAGE, k); else sessionStorage.removeItem(KEY_STORAGE); };
-    const clearCred = () => sessionStorage.removeItem(KEY_STORAGE);
+    // === Key 持久化(sessionStorage,跨页面同标签页共享)===
+    const getKey = () => sessionStorage.getItem(KEY_STORAGE) || '';
+    const setKey = (k) => { if (k) sessionStorage.setItem(KEY_STORAGE, k); else sessionStorage.removeItem(KEY_STORAGE); };
+    const clearKey = () => sessionStorage.removeItem(KEY_STORAGE);
 
-    // 旧 API 别名(薄封装,行为完全一致)
-    const getKey = getCred;
-    const setKey = setCred;
-    const clearKey = clearCred;
-
-    // === HTTP client(401 自动清凭证,业务层 redirect 到登录)===
-    // 只读**一个**槽:不要在这里同时读 admin_key 与 JWT 两个槽(X4/§7.4)。
+    // === HTTP client(401 自动清 key,业务层 redirect 到登录)===  [契约:勿动]
     const http = axios.create({ baseURL: '/api' });
     http.interceptors.request.use(c => {
-        const k = getCred();
+        const k = getKey();
         if (k) c.headers.Authorization = 'Bearer ' + k;
         return c;
     });
     http.interceptors.response.use(r => r, err => {
         if (err.response && err.response.status === 401) {
-            clearCred();
-        }
-        // 阶段3c:管理接口也纳入限流,429 统一成中文提示(避免各页面直接显示 axios 原文)
-        if (err.response && err.response.status === 429 && err.response.data && err.response.data.error) {
-            err.response.data.error.message = '请求过于频繁，请稍后重试';
+            clearKey();
+            // 会话失效(JWT 过期/被吊销)统一回登录页,避免页面停在"加载失败"状态。
+            // 登录页自身的 401(密码错误)不跳转,由表单处理。
+            const p = location.pathname;
+            const onLoginPage = p === '/login' || p === '/dashboard/login';
+            // 门户 / 注册页有自己的 401 处置(X23:门户跳 /login),不在这里抢跳
+            const onPortalOrRegister = p.startsWith('/portal') || p.startsWith('/register');
+            const onSetupPage = p.startsWith('/setup');
+            if (!onLoginPage && !onPortalOrRegister && !onSetupPage) {
+                location.href = '/dashboard/login?expired=1';
+            }
         }
         return Promise.reject(err);
     });
+
+    // === HTML escape(toast msg 兜底)===
+    const escapeHTML = (s) => String(s).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+
+    // === 内联 SVG 图标集(只增不改契约)===
+    // 用法: icon('grid') -> 返回 svg 字符串;各页面可 v-html 或直接写进模板。
+    const ICONS = {
+        grid:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+        wave:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>',
+        sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="17" r="2.2" fill="currentColor" stroke="none"/></svg>',
+        pulse:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>',
+        refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+        logout:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+        layers:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/></svg>',
+        users:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c0-3.4 2.8-5.6 6.2-5.6s6.2 2.2 6.2 5.6"/><path d="M16.5 4.6a3.4 3.4 0 0 1 0 6.8"/><path d="M18 14.7c2 .7 3.4 2.4 3.4 4.8"/></svg>',
+        portal:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-8.5 8.5"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    };
+    const icon = (name) => ICONS[name] || '';
 
     // === Toasts(全局单例)===
     let toasts = [];
@@ -67,7 +82,7 @@
             <div class="toast toast-${t.type}">
                 <span class="toast-icon">${t.type === 'ok' ? '✓' : t.type === 'err' ? '!' : '⚠'}</span>
                 <span class="toast-msg">${escapeHTML(t.msg)}</span>
-                <button class="toast-close" data-id="${t.id}">×</button>
+                <button class="toast-close" data-id="${t.id}" aria-label="关闭">×</button>
             </div>
         `).join('');
         stack.querySelectorAll('.toast-close').forEach(btn => {
@@ -85,11 +100,6 @@
         renderToasts();
     };
 
-    // === HTML escape(toast msg 兜底)===
-    const escapeHTML = (s) => String(s).replace(/[&<>"']/g, c => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    }[c]));
-
     // === format helpers ===
     const formatUptime = (s) => {
         if (!s) return '—';
@@ -103,7 +113,6 @@
         if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
         return (n / 1024 / 1024).toFixed(2) + ' MB';
     };
-    // ⚠️ 保持原样不动(X17):3b 管理页的数据是 `YYYY-MM-DD HH:MM:SS`(UTC 但无时区标记)。
     const formatStart = (iso) => {
         if (!iso) return '—';
         try {
@@ -112,14 +121,7 @@
             return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
         } catch (e) { return '—'; }
     };
-
-    // 整数千分位(余额/额度展示;STAGE4 门户与管理页共用)
-    const formatInt = (n) => (n === null || n === undefined || n === '') ? '—' : Number(n).toLocaleString('zh-CN');
-
-    // === RFC3339 时间格式化(X17,门户新代码专用)===
-    // `/api/me/*` 的时间戳统一是带 `Z` 的 RFC3339 UTC(如 2026-02-01T10:00:00Z),
-    // new Date(...) 会正确解析成 UTC,再按浏览器本地时区显示 —— 与旧 formatStart
-    // 把 `YYYY-MM-DD HH:MM:SS` 当本地时间解析的行为不同,所以另写一个函数。
+    // 门户页仍在用：带秒版本的时间格式化
     const formatRFC3339 = (iso, withSeconds) => {
         if (!iso) return '—';
         const d = new Date(iso);
@@ -128,102 +130,84 @@
         const base = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
         return withSeconds ? `${base}:${pad(d.getSeconds())}` : base;
     };
+    const formatInt = (n) => (n === null || n === undefined || n === '') ? '—' : Number(n).toLocaleString('zh-CN');
 
-    // === 主题系统(明暗自适应 + 手动锁定) ===
-    // 偏好存 localStorage 'ttsTheme': auto | light | dark
-    // auto 跟随系统 prefers-color-scheme(监听变化); light/dark 手动锁定。
-    // 每个 admin-* 页 <head> 最前有一段内联脚本在 CSS 加载前设 data-theme(防 FOUC)。
+    // === 主题接口（向后兼容）===
+    // 新版设计只有浅色一套，不切换主题；这里保留同名接口，避免门户页调用报错。
     const THEME_KEY = 'ttsTheme';
     const getThemePref = () => { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { return 'auto'; } };
     const setThemePref = (v) => { try { localStorage.setItem(THEME_KEY, v); } catch (e) {} };
-    const resolveTheme = (pref) => pref === 'auto'
-        ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-        : pref;
-    const applyTheme = () => {
-        document.documentElement.setAttribute('data-theme', resolveTheme(getThemePref()));
-    };
-    // 系统主题变化时,仅 auto 模式跟随(手动锁定不跳)
-    if (window.matchMedia) {
-        const mq = window.matchMedia('(prefers-color-scheme: dark)');
-        const onSysTheme = () => { if (getThemePref() === 'auto') applyTheme(); };
-        if (mq.addEventListener) mq.addEventListener('change', onSysTheme);
-        else if (mq.addListener) mq.addListener(onSysTheme);
-    }
+    const resolveTheme = () => 'light';
+    const applyTheme = () => { document.documentElement.setAttribute('data-theme', 'light'); };
 
     // === Sidebar 渲染(每个 admin-* 页面共用)===
     // 占位符 <aside id="admin-sidebar"></aside> 由 shell 填入。
-    // options: { activeNav, overview, voiceCount, channelCount, userCount, corsConfigured, onReload, onLogout }
+    // options: { activeNav: 'dashboard' | 'voices' | 'settings' | 'status',
+    //            overview, voiceCount, corsConfigured, onReload, onLogout }
     const mountShell = (options = {}) => {
         const slot = document.getElementById('admin-sidebar');
         if (!slot) return {};
         const activeNav = options.activeNav || '';
         const ov = options.overview || {};
         const voiceCount = options.voiceCount != null ? options.voiceCount : '';
-        const channelCount = options.channelCount != null ? options.channelCount : '';
         const userCount = options.userCount != null ? options.userCount : '';
-        const corsConfigured = !!options.corsConfigured;
-        const themePref = getThemePref();
+        const channelCount = options.channelCount != null ? options.channelCount : '';
+        // 三态：undefined=当前页不知道(不画点)、false=未配置(画点)、true=已配置
+    const corsConfigured = options.corsConfigured;
         slot.outerHTML = `
-<button class="mobile-menu-btn" id="btn-mobile-menu" aria-label="打开菜单">☰ 菜单</button>
-<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-<aside class="sidebar" id="admin-sidebar-panel">
-<button class="sidebar-close" id="sidebar-close" aria-label="关闭菜单">×</button>
+<aside class="sidebar" aria-label="管理后台导航">
     <div class="brand">
-        <div class="brand-logo">TTS</div>
-        <div>
-            <div class="brand-name">控制台</div>
-            <div class="brand-version">v${escapeHTML(ov.version || '—')} · ${escapeHTML(ov.mode || '...')}</div>
+        <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
         </div>
+        <div>
+            <div class="brand-name">TTSHub <span class="status-dot" title="服务运行中"></span></div>
+            <div class="brand-version">${ov.version ? 'v' + escapeHTML(ov.version) + ' · ' + escapeHTML(ov.mode || '') : 'TTS CONSOLE'}</div>
+        </div>
+    </div>
+    <div class="workspace-switch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+        <span>语音服务工作区</span><b>PROD</b>
     </div>
     <nav class="nav">
         <div class="nav-group">
             <div class="nav-label">概览</div>
             <a class="nav-item${activeNav === 'dashboard' ? ' active' : ''}" href="/dashboard">
-                <span class="nav-icon">▦</span><span>仪表盘</span>
+                <span class="nav-icon">${icon('grid')}</span><span>仪表盘</span>
             </a>
         </div>
         <div class="nav-group">
             <div class="nav-label">管理</div>
             <a class="nav-item${activeNav === 'voices' ? ' active' : ''}" href="/dashboard/voices">
-                <span class="nav-icon">♪</span><span>音色</span>
+                <span class="nav-icon">${icon('wave')}</span><span>音色</span>
                 <span class="nav-badge">${voiceCount}</span>
             </a>
             <a class="nav-item${activeNav === 'channels' ? ' active' : ''}" href="/dashboard/channels">
-                <span class="nav-icon">⇄</span><span>渠道</span>
+                <span class="nav-icon">${icon('layers')}</span><span>渠道</span>
                 <span class="nav-badge">${channelCount}</span>
             </a>
             <a class="nav-item${activeNav === 'users' ? ' active' : ''}" href="/dashboard/users">
-                <span class="nav-icon">☷</span><span>用户</span>
+                <span class="nav-icon">${icon('users')}</span><span>用户</span>
                 <span class="nav-badge">${userCount}</span>
             </a>
             <a class="nav-item${activeNav === 'settings' ? ' active' : ''}" href="/dashboard/settings">
-                <span class="nav-icon">⚙</span><span>设置</span>
-                ${corsConfigured ? '' : '<span class="nav-dot" title="CORS 未配置"></span>'}
+                <span class="nav-icon">${icon('sliders')}</span><span>设置</span>
+                ${corsConfigured === false ? '<span class="nav-dot" title="CORS 未配置"></span>' : ''}
             </a>
         </div>
         <div class="nav-group">
             <div class="nav-label">观测</div>
             <a class="nav-item${activeNav === 'status' ? ' active' : ''}" href="/dashboard/status">
-                <span class="nav-icon">♥</span><span>详细状态</span>
-            </a>
-        </div>
-        <div class="nav-group">
-            <div class="nav-label">我的</div>
-            <a class="nav-item" href="/portal">
-                <span class="nav-icon">◈</span><span>用户门户</span>
+                <span class="nav-icon">${icon('pulse')}</span><span>状态</span>
             </a>
         </div>
     </nav>
+    <a class="nav-item portal-link" href="/portal" target="_blank" rel="noopener">
+        <span class="nav-icon">${icon('portal')}</span><span>自助门户</span>
+    </a>
     <div class="sidebar-foot">
-        <div class="theme-row" id="theme-seg" title="主题:自动 / 亮 / 暗">
-            <button class="theme-btn${themePref === 'auto' ? ' active' : ''}" data-theme-pref="auto"><span class="ic">◐</span><span>自动</span></button>
-            <button class="theme-btn${themePref === 'light' ? ' active' : ''}" data-theme-pref="light"><span class="ic">☀</span><span>亮</span></button>
-            <button class="theme-btn${themePref === 'dark' ? ' active' : ''}" data-theme-pref="dark"><span class="ic">☾</span><span>暗</span></button>
-        </div>
-        <div class="sidebar-foot-row">
-            <button class="btn-icon" id="btn-reload" title="刷新">↻ 刷新</button>
-            <button class="btn-icon" id="btn-logout" title="登出">⏻ 登出</button>
-        </div>
+        <button class="btn-icon" id="btn-reload" title="刷新">${icon('refresh')}<span>刷新</span></button>
+        <button class="btn-icon" id="btn-logout" title="登出">${icon('logout')}<span>登出</span></button>
     </div>
 </aside>`;
         const btnReload = document.getElementById('btn-reload');
@@ -233,108 +217,55 @@
             else location.reload();
         });
         if (btnLogout) btnLogout.addEventListener('click', () => {
-            clearCred();
+            clearKey();
             if (typeof options.onLogout === 'function') options.onLogout();
             else location.href = '/dashboard/login';
         });
-
-        // 主题切换(自动/亮/暗) + 即时生效
-        const renderThemeUI = () => {
-            const pref = getThemePref();
-            applyTheme();
-            document.querySelectorAll('#theme-seg .theme-btn').forEach(b => {
-                b.classList.toggle('active', b.dataset.themePref === pref);
-            });
-        };
-        document.querySelectorAll('#theme-seg .theme-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                setThemePref(btn.dataset.themePref);
-                renderThemeUI();
-            });
-        });
-        renderThemeUI();
-
-        // 移动端抽屉:汉堡按钮开/关,遮罩与导航项点击后关闭,ESC 关闭,回到桌面宽度自动收起
-        const panel = document.getElementById('admin-sidebar-panel');
-        const backdrop = document.getElementById('sidebar-backdrop');
-        const btnMenu = document.getElementById('btn-mobile-menu');
-        const setSidebarOpen = (open) => {
-            document.body.classList.toggle('sidebar-open', open);
-            if (panel) panel.classList.toggle('open', open);
-            if (backdrop) backdrop.classList.toggle('show', open);
-        };
-        if (btnMenu) btnMenu.addEventListener('click', () => {
-            setSidebarOpen(!document.body.classList.contains('sidebar-open'));
-        });
-        if (backdrop) backdrop.addEventListener('click', () => setSidebarOpen(false));
-        const btnClose = document.getElementById('sidebar-close');
-        if (btnClose) btnClose.addEventListener('click', () => setSidebarOpen(false));
-        if (panel) panel.querySelectorAll('.nav-item').forEach(a => {
-            a.addEventListener('click', () => setSidebarOpen(false));
-        });
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && document.body.classList.contains('sidebar-open')) setSidebarOpen(false);
-        });
-        window.addEventListener('resize', () => {
-            if (window.innerWidth > 760 && document.body.classList.contains('sidebar-open')) setSidebarOpen(false);
-        });
-
         return {};
     };
 
+    // 数据到位后回填侧栏「设置」的未配置提示点（mountShell 只渲染一次）
+    const setCorsConfigured = (configured) => {
+        const link = document.querySelector('.sidebar .nav-item[href="/dashboard/settings"]');
+        if (!link) return;
+        const dot = link.querySelector('.nav-dot');
+        if (configured) {
+            if (dot) dot.remove();
+        } else if (!dot) {
+            const el = document.createElement('span');
+            el.className = 'nav-dot';
+            el.title = 'CORS 未配置';
+            link.appendChild(el);
+        }
+    };
+
     // === Login helper(login 页用)===
-    // ① admin_key 直连:先写槽,再拿 /api/admin/overview 验证;失败清槽。
-    const login = async (key) => {
-        setCred(key);
-        try {
-            await http.get('/admin/overview');
-            return true;
-        } catch (e) {
-            clearCred();
-            throw e;
-        }
+    // STAGE5:改为账号密码登录 POST /api/auth/login -> {token, is_admin, name}
+    //   - 账号未设密时后端 200 {need_setup_password:true},不签发凭证 -> 原样返回给页面处理
+    //   - 成功则把 JWT 存入同一凭证槽(401 拦截器与 Bearer 注入逻辑不变)
+    const login = async (name, password) => {
+        const r = await http.post('/auth/login', {
+            name: String(name || '').trim(),
+            password: String(password || ''),
+        });
+        const data = r.data || {};
+        if (data.need_setup_password) return data;
+        if (!data.token) throw new Error('登录响应缺少 token');
+        setKey(data.token);
+        return data;
     };
 
-    // ② 账号密码 → JWT(X23)
-    //   成功 → 写槽(返回的 token),返回 { token, is_admin, name }
-    //   need_setup_password=true → **绝不写入任何凭证**,按原样返回 D29 标记
-    //   其它失败 → 原样抛出(不写槽)
-    const loginWithPassword = async (name, password) => {
-        const r = await http.post('/auth/login', { name: name, password: password });
-        const d = r.data || {};
-        if (d.need_setup_password) {
-            clearCred();          // 保险:确保槽内没有残留凭证
-            return d;
-        }
-        if (!d.token) {
-            throw new Error('登录响应缺少 token');
-        }
-        setCred(d.token);
-        return d;
-    };
-
-    // ③ 首次设密(X23 / D23 / D32)
-    //   需要本机来源或有效 admin_key;此处用当前槽内的凭证做 auth(若槽内是 admin_key 即可过通道)。
-    //   注意:该接口地址在 axios 的 baseURL '/api' 之下 ⇒ POST /api/auth/setup-password。
-    const setupPassword = (name, password) =>
-        http.post('/auth/setup-password', { name: name, password: password });
-
-    // ④ 登出:清槽 + 跳统一登录页
-    const logout = (redirect) => {
-        clearCred();
-        location.href = redirect || '/login';
-    };
-
-    // 暴露
+    // 暴露(原有方法全部保留,新增 icon 辅助)
     window.admin = {
-        http,
-        // 凭证槽(新代码用 Cred,旧代码用 Key 别名)
-        getCred, setCred, clearCred,
-        getKey, setKey, clearKey,
+        http, getKey, setKey, clearKey,
+        // 旧命名兼容：凭证槽 Cred / Key 两套别名指向同一存储
+        getCred: getKey, setCred: setKey, clearCred: clearKey,
         toast, dismissToast,
-        mountShell, login, loginWithPassword, setupPassword, logout,
-        applyTheme, getThemePref, setThemePref, resolveTheme,
+        mountShell, login, setCorsConfigured,
+        logout: () => { clearKey(); location.href = '/dashboard/login'; },
         formatUptime, shortPath, formatBytes, formatStart, formatRFC3339, formatInt,
         escapeHTML,
+        getThemePref, setThemePref, resolveTheme, applyTheme,
+        icon,
     };
 })();

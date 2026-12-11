@@ -8,6 +8,10 @@
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
 </head>
 <body>
     <div id="app">
@@ -165,7 +169,7 @@
                     <div v-else class="empty">
                         <div class="empty-icon">🔑</div>
                         <div class="empty-title">还没有令牌</div>
-                        <div class="empty-desc">点击右上角「+ 发令牌」生成一个 API Key<br>令牌额度独立计，用户按令牌聚合用量</div>
+                        <div class="empty-desc">点击「+ 发令牌」生成一个 API Key<br>令牌额度独立计，用户按令牌聚合用量</div>
                         <button class="btn btn-primary" @click="openTokenCreate">+ 发令牌</button>
                     </div>
                 </div>

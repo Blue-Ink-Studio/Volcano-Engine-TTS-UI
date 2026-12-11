@@ -122,11 +122,6 @@
         ${isAdmin ? `<a class="nav-item" href="/dashboard"><span class="nav-icon">☷</span><span>管理后台</span></a>` : ''}
     </nav>
     <div class="sidebar-foot">
-        <div class="theme-row" id="theme-seg" title="主题:自动 / 亮 / 暗">
-            <button class="theme-btn" data-theme-pref="auto"><span class="ic">◐</span><span>自动</span></button>
-            <button class="theme-btn" data-theme-pref="light"><span class="ic">☀</span><span>亮</span></button>
-            <button class="theme-btn" data-theme-pref="dark"><span class="ic">☾</span><span>暗</span></button>
-        </div>
         <div class="sidebar-foot-row">
             <button class="btn-icon" id="portal-reload" title="刷新">↻ 刷新</button>
             <button class="btn-icon" id="portal-logout" title="退出登录">⏻ 退出</button>
@@ -141,21 +136,6 @@
             else location.reload();
         });
         if (btnLogout) btnLogout.addEventListener('click', logout);
-
-        const renderThemeUI = () => {
-            const pref = admin.getThemePref();
-            admin.applyTheme();
-            document.querySelectorAll('#theme-seg .theme-btn').forEach(b => {
-                b.classList.toggle('active', b.dataset.themePref === pref);
-            });
-        };
-        document.querySelectorAll('#theme-seg .theme-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                admin.setThemePref(btn.dataset.themePref);
-                renderThemeUI();
-            });
-        });
-        renderThemeUI();
         return {};
     };
 

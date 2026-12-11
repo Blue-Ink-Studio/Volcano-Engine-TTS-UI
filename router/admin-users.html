@@ -8,6 +8,10 @@
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
 </head>
 <body>
     <div id="app">
@@ -65,18 +69,18 @@
                                     <div class="cell-name">{{ u.name }}</div>
                                     <div class="cell-sub">#{{ u.id }}</div>
                                 </td>
-                                <td>
+                                <td data-label="状态">
                                     <span class="pill" :class="statusClass(u.status)">
                                         <span class="pill-dot"></span>{{ statusText(u.status) }}
                                     </span>
                                 </td>
-                                <td>
+                                <td data-label="余额">
                                     <span class="cell-mono" :class="balClass(u.balance)">{{ fmtBal(u.balance) }}</span>
                                     <span v-if="balState(u.balance)" class="cell-sub">{{ balState(u.balance) }}</span>
                                 </td>
-                                <td><span class="cell-mono">{{ u.used_quota }}</span></td>
-                                <td><span class="cell-mono">{{ u.token_count }}</span></td>
-                                <td><span class="text-mute">{{ fmt(u.created_at) }}</span></td>
+                                <td data-label="已用额度"><span class="cell-mono">{{ u.used_quota }}</span></td>
+                                <td data-label="令牌数"><span class="cell-mono">{{ u.token_count }}</span></td>
+                                <td data-label="创建时间"><span class="text-mute">{{ fmt(u.created_at) }}</span></td>
                                 <td class="th-actions">
                                     <div class="td-actions">
                                         <div class="actions-desktop">
@@ -105,7 +109,7 @@
                     <div v-else-if="loaded && total === 0" class="empty">
                         <div class="empty-icon">☷</div>
                         <div class="empty-title">还没有用户</div>
-                        <div class="empty-desc">点击右上角「+ 新增用户」创建第一个用户，再为其发放令牌<br>（未手动建用户时，旧 OPENAI_TTS_API_KEY 会自动归入 default 用户）</div>
+                        <div class="empty-desc">点击「+ 新增用户」创建第一个用户，再为其发放调用令牌<br>令牌额度独立计算，用量按用户聚合统计</div>
                         <button class="btn btn-primary" @click="openCreate">+ 新增用户</button>
                     </div>
 

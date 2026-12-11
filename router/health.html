@@ -4,155 +4,138 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TTS 服务监控</title>
-    <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
     <style>
+        :root {
+            --bg: #f4f4f1; --bg-card: #fdfdfc; --bg-elev: #f8f8f6;
+            --border: #e3e3de; --border-strong: #cecec7;
+            --text: #202126; --text-dim: #62636c; --text-mute: #6d6e76;
+            --accent: #5b5bd6; --accent-strong: #4848bd; --accent-hover: #6c6ce5;
+            --accent-soft: #eeeeff; --on-accent: #fff;
+            --success: #18794e; --warning: #9a5b07; --danger: #c4374f; --info: #2563a8;
+            --font-sans: "Noto Sans SC", "Manrope", "PingFang SC", sans-serif;
+            --font-display: "Manrope", "Noto Sans SC", "PingFang SC", sans-serif;
+            --font-mono: "IBM Plex Mono", Consolas, monospace;
+            --ease-out: cubic-bezier(.16,1,.3,1);
+        }
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-            background: var(--bg); color: var(--text);
-            min-height: 100vh; padding: 24px; font-size: 14px;
-            background-image:
-                radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0,212,255,0.08), transparent),
-                radial-gradient(ellipse 60% 40% at 80% 100%, rgba(123,47,247,0.06), transparent);
-        }
-        #app { max-width: 1280px; margin: 0 auto; }
-
-        .header {
-            display: flex; align-items: center; justify-content: space-between;
-            margin-bottom: 24px; flex-wrap: wrap; gap: 16px;
-        }
-        .header-left { display: flex; align-items: center; gap: 16px; }
-        .logo {
-            width: 44px; height: 44px; border-radius: 12px;
-            background: linear-gradient(135deg, var(--accent), var(--accent-2));
-            display: flex; align-items: center; justify-content: center;
-            font-weight: 700; font-size: 18px; color: #fff; box-shadow: 0 4px 20px rgba(0,212,255,0.3);
-        }
-        .header h1 { font-size: 20px; font-weight: 600; }
-        .header .sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
-        .status-badge {
-            display: inline-flex; align-items: center; gap: 6px;
-            padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
-        }
-        .status-badge.ok { background: rgba(34,197,94,0.15); color: var(--success); }
-        .status-badge.error { background: rgba(239,68,68,0.15); color: var(--danger); }
+        body { font-family: var(--font-sans); background: var(--bg); color: var(--text); min-height: 100vh; padding: 34px; font-size: 14px; line-height: 1.65; letter-spacing: .01em; -webkit-font-smoothing: antialiased; }
+        body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(rgba(32,33,38,.12) .55px,transparent .55px); background-size: 18px 18px; mask-image: linear-gradient(to bottom,rgba(0,0,0,.22),transparent 42%); }
+        button, a { -webkit-tap-highlight-color: transparent; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+        #app { max-width: 1440px; margin: 0 auto; }
+        .monitor-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 26px 28px; margin-bottom: 18px; border-radius: 20px; background: #191a1f; color: #f8f8fb; box-shadow: 0 16px 38px rgba(25,26,31,.13); }
+        .header-left { display: flex; align-items: center; gap: 15px; min-width: 0; }
+        .logo { width: 45px; height: 45px; border-radius: 13px; background: var(--accent); display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; box-shadow: 0 7px 20px rgba(91,91,214,.22); }
+        .logo svg { width: 23px; height: 23px; }
+        .monitor-kicker { font-family: var(--font-mono); font-size: 9px; color: #aaaaf5; letter-spacing: .12em; margin-bottom: 5px; }
+        .header h1 { font-family: var(--font-display); font-size: 24px; font-weight: 650; letter-spacing: -.035em; }
+        .header .sub { font-size: 10px; color: #94959f; margin-top: 4px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+        .row-flex { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+        .status-badge { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 11px; border-radius: 99px; font-size: 10px; font-weight: 600; }
+        .status-badge.ok { background: rgba(110,215,168,.10); color: #8ce0b8; border: 1px solid rgba(110,215,168,.18); }
+        .status-badge.error { background: rgba(255,133,154,.10); color: #ff9aac; border: 1px solid rgba(255,133,154,.18); }
         .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-        .status-dot.live { animation: pulse 2s infinite; }
-        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-
-        .btn {
-            background: var(--bg-elev); border: 1px solid var(--border); color: var(--text);
-            padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px;
-            transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px;
-        }
-        .btn:hover { border-color: var(--accent); }
-        .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 500; }
-        .btn-primary:hover { background: var(--accent-hover); }
-        .theme-row.status { width: 208px; margin-left: auto; }
-
-        .stats {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 12px; margin-bottom: 20px;
-        }
-        .stat-card {
-            background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
-            padding: 18px; transition: all 0.2s;
-        }
-        .stat-card:hover { border-color: rgba(0,212,255,0.4); transform: translateY(-1px); }
-        .stat-label { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
-        .stat-value { font-size: 28px; font-weight: 700; margin-top: 6px; color: var(--text); }
-        .stat-value.accent { color: var(--accent); }
+        .status-dot.live { box-shadow: 0 0 0 4px rgba(110,215,168,.08); }
+        .btn { min-height: 40px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text); padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 11px; font-weight: 600; transition: all .18s; display: inline-flex; align-items: center; justify-content: center; gap: 7px; text-decoration: none; }
+        .monitor-hero .btn { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); color: #ededf3; }
+        .monitor-hero .btn:hover { background: rgba(255,255,255,.12); }
+        .monitor-hero .btn-primary { background: #efefff; color: #37378f; border-color: #efefff; }
+        .btn:disabled { opacity: .45; cursor: not-allowed; }
+        .refresh-time { color: #92939e; font-family: var(--font-mono); font-size: 9px; font-variant-numeric: tabular-nums; }
+        .stats { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 12px; margin-bottom: 26px; }
+        .stat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 15px; padding: 18px; position: relative; box-shadow: 0 1px 2px rgba(28,28,32,.035); transition: transform .18s,box-shadow .18s; }
+        .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 28px rgba(28,28,32,.07); }
+        .stat-card:nth-child(2) { background: var(--accent-soft); border-color: #dcdcf8; }
+        .stat-label { font-size: 10px; color: var(--text-dim); font-weight: 600; }
+        .stat-value { font-family: var(--font-display); font-size: 26px; font-weight: 650; margin-top: 14px; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1.1; overflow-wrap: anywhere; }
+        .stat-value.accent { color: var(--accent-strong); }
         .stat-value.success { color: var(--success); }
         .stat-value.warning { color: var(--warning); }
         .stat-value.danger { color: var(--danger); }
-        .stat-foot { font-size: 11px; color: var(--text-mute); margin-top: 4px; }
-
-        .section { margin-bottom: 20px; }
-        .section-title {
-            font-size: 13px; font-weight: 600; color: var(--text-dim);
-            text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px;
-            display: flex; align-items: center; gap: 8px;
-        }
-        .section-title::before {
-            content: ""; width: 3px; height: 14px; background: var(--accent); border-radius: 2px;
-        }
-
-        .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
-        .card {
-            background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
-        }
-        .card-head {
-            display: flex; align-items: center; justify-content: space-between;
-            margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
-        }
-        .card-title { font-size: 14px; font-weight: 600; }
-        .card-desc { font-size: 11px; color: var(--text-mute); margin-top: 2px; }
-
-        .table { width: 100%; border-collapse: collapse; }
-        .table th, .table td {
-            text-align: left; padding: 8px 10px; font-size: 12px;
-            border-bottom: 1px solid var(--border);
-        }
-        .table th { color: var(--text-dim); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .table tr:last-child td { border-bottom: none; }
-        .table td.num { font-family: "SF Mono", Monaco, "Cascadia Code", monospace; text-align: right; color: var(--accent); font-weight: 500; }
+        .stat-foot { font-size: 9px; color: var(--text-mute); margin-top: 8px; line-height: 1.6; }
+        .section { margin-bottom: 26px; }
+        .section-title { font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--text-dim); text-transform: uppercase; letter-spacing: .10em; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+        .section-title::before { content: ""; width: 18px; height: 2px; background: var(--accent); border-radius: 99px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+        .card { min-width: 0; background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin: 0; box-shadow: 0 1px 2px rgba(28,28,32,.035); overflow: hidden; }
+        .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+        .card-title { font-family: var(--font-display); font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
+        .card-desc { font-size: 9px; color: var(--text-mute); margin-top: 4px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+        .table-wrap { overflow-x: auto; }
+        .table { width: 100%; min-width: 380px; border-collapse: collapse; }
+        .table th, .table td { text-align: left; padding: 10px 8px; font-size: 11px; border-bottom: 1px solid var(--border); }
+        .table th { color: var(--text-mute); font-family: var(--font-mono); font-weight: 500; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }
+        .table tr:last-child td { border-bottom: 0; }
+        .table tbody tr:hover { background: #fafafc; }
+        .table td.num { font-family: var(--font-mono); text-align: right; color: var(--accent-strong); font-weight: 500; font-variant-numeric: tabular-nums; }
         .table td.num.success { color: var(--success); }
         .table td.num.warning { color: var(--warning); }
         .table td.num.danger { color: var(--danger); }
-        .table td.label-cell { color: var(--text-dim); font-family: "SF Mono", Monaco, monospace; font-size: 11px; }
-        .table td.name { color: var(--text); font-family: "SF Mono", Monaco, monospace; }
-
-        .tag {
-            display: inline-block; padding: 2px 6px; border-radius: 4px;
-            background: var(--bg-elev); color: var(--text-dim);
-            font-size: 10px; font-family: "SF Mono", Monaco, monospace;
-            margin-right: 4px; border: 1px solid var(--border);
+        .table td.label-cell { color: var(--text-dim); font-family: var(--font-mono); font-size: 10px; overflow-wrap: anywhere; }
+        .table td.name { color: var(--text); font-family: var(--font-mono); }
+        .tag { display: inline-block; padding: 3px 7px; border-radius: 6px; background: var(--bg-elev); color: var(--text-dim); font-size: 9px; font-family: var(--font-mono); font-weight: 500; margin-right: 4px; border: 1px solid var(--border); }
+        .tag.status-ok { background: #e9f6ef; color: var(--success); border-color: #d3eadd; }
+        .tag.status-error { background: #fff0f2; color: var(--danger); border-color: #f0ccd2; }
+        .tag.format-mp3, .tag.format-wav { background: var(--accent-soft); color: var(--accent-strong); border-color: #dcdcf8; }
+        .empty { color: var(--text-mute); font-size: 11px; text-align: center; padding: 26px; }
+        .error-box { background: #fff0f2; border: 1px solid #efc8cf; border-radius: 12px; padding: 13px 16px; color: var(--danger); margin-bottom: 18px; font-size: 12px; }
+        code { font-family: var(--font-mono); }
+        @media (prefers-reduced-motion: no-preference) {
+            .monitor-hero { animation: monitor-in .55s var(--ease-out) both; }
+            .stats { animation: monitor-in .6s .08s var(--ease-out) both; }
+            .section { animation: monitor-in .6s .16s var(--ease-out) both; }
+            .status-dot.live { animation: monitor-pulse 2s infinite; }
         }
-        .tag.status-ok { background: rgba(34,197,94,0.12); color: var(--success); border-color: rgba(34,197,94,0.3); }
-        .tag.status-error { background: rgba(239,68,68,0.12); color: var(--danger); border-color: rgba(239,68,68,0.3); }
-        .tag.format-mp3 { background: rgba(0,212,255,0.12); color: var(--accent); border-color: rgba(0,212,255,0.3); }
-        .empty { color: var(--text-mute); font-size: 12px; text-align: center; padding: 20px; }
-        .refresh-time { color: var(--text-mute); font-size: 11px; }
-
-        .error-box {
-            background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);
-            border-radius: 8px; padding: 12px 16px; color: var(--danger);
-            margin-bottom: 16px; font-size: 13px;
+        @keyframes monitor-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+        @keyframes monitor-pulse { 50% { opacity: .4; } }
+        @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; transition: none !important; } }
+        @media (max-width: 1180px) { .stats { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+        @media (max-width: 760px) {
+            body { padding: 12px 12px 30px; }
+            .monitor-hero { align-items: flex-start; flex-direction: column; padding: 22px; }
+            .monitor-hero .row-flex { width: 100%; }
+            .monitor-hero .btn { flex: 1; }
+            .refresh-time { width: 100%; }
+            .stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+            .stat-card { padding: 16px; }
+            .stat-value { font-size: 24px; }
+            .grid-2 { grid-template-columns: 1fr; }
+            .card { padding: 17px; }
         }
-
-        .row-flex { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     </style>
 </head>
 <body>
     <div id="app">
-        <div class="header">
+        <header class="monitor-hero">
             <div class="header-left">
-                <div class="logo">TTS</div>
+                <div class="logo" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>
+                </div>
                 <div>
-                    <h1>TTSHub 服务监控</h1>
+                    <div class="monitor-kicker">OBSERVABILITY / LIVE</div>
+                    <h1>服务监控</h1>
                     <div class="sub">{{ health.service || '' }} · {{ health.version || '' }}</div>
                 </div>
             </div>
             <div class="row-flex">
-                <div class="theme-row status" id="status-theme" title="主题:自动 / 亮 / 暗">
-                    <button class="theme-btn" data-theme-pref="auto"><span class="ic">◐</span><span>自动</span></button>
-                    <button class="theme-btn" data-theme-pref="light"><span class="ic">☀</span><span>亮</span></button>
-                    <button class="theme-btn" data-theme-pref="dark"><span class="ic">☾</span><span>暗</span></button>
-                </div>
-                <a class="btn" href="/dashboard" style="text-decoration:none;">← 返回控制台</a>
+                <a class="btn" href="/dashboard">← 返回工作台</a>
                 <span class="status-badge" :class="health.status === 'ok' ? 'ok' : 'error'">
                     <span class="status-dot" :class="{ live: health.status === 'ok' }"></span>
                     {{ health.status === 'ok' ? '运行中' : (health.status || '加载中') }}
                 </span>
                 <button class="btn btn-primary" @click="refresh" :disabled="loading">
-                    {{ loading ? "刷新中..." : "刷新" }}
+                    {{ loading ? "刷新中…" : "立即刷新" }}
                 </button>
-                <span class="refresh-time">{{ lastRefresh }}</span>
+                <span class="refresh-time">LAST SYNC {{ lastRefresh }}</span>
             </div>
-        </div>
+        </header>
 
         <div v-if="error" class="error-box">{{ error }}</div>
 
@@ -199,7 +182,7 @@
                             <div class="card-desc">tts_request_total · 按 status / format / speaker 拆分</div>
                         </div>
                     </div>
-                    <table class="table" v-if="requestRows.length">
+                    <div class="table-wrap" v-if="requestRows.length"><table class="table">
                         <thead><tr><th>状态</th><th>格式</th><th>音色</th><th>次数</th></tr></thead>
                         <tbody>
                             <tr v-for="r in requestRows" :key="r.key">
@@ -209,7 +192,7 @@
                                 <td class="num" :class="r.statusClass">{{ r.value }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无数据</div>
                 </div>
 
@@ -220,7 +203,7 @@
                             <div class="card-desc">tts_request_duration_seconds · 50/95/99 百分位</div>
                         </div>
                     </div>
-                    <table class="table" v-if="durationRows.length">
+                    <div class="table-wrap" v-if="durationRows.length"><table class="table">
                         <thead><tr><th>状态</th><th>格式</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>
                         <tbody>
                             <tr v-for="r in durationRows" :key="r.key">
@@ -231,7 +214,7 @@
                                 <td class="num warning">{{ r.p99 }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无数据</div>
                 </div>
             </div>
@@ -247,7 +230,7 @@
                             <div class="card-desc">tts_upstream_total · 按 status / format 拆分</div>
                         </div>
                     </div>
-                    <table class="table" v-if="upstreamRows.length">
+                    <div class="table-wrap" v-if="upstreamRows.length"><table class="table">
                         <thead><tr><th>状态</th><th>格式</th><th>次数</th></tr></thead>
                         <tbody>
                             <tr v-for="r in upstreamRows" :key="r.key">
@@ -256,7 +239,7 @@
                                 <td class="num" :class="r.statusClass">{{ r.value }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无数据</div>
                 </div>
 
@@ -267,7 +250,7 @@
                             <div class="card-desc">tts_upstream_first_byte_seconds · 按格式拆分</div>
                         </div>
                     </div>
-                    <table class="table" v-if="ttfbRows.length">
+                    <div class="table-wrap" v-if="ttfbRows.length"><table class="table">
                         <thead><tr><th>格式</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>
                         <tbody>
                             <tr v-for="r in ttfbRows" :key="r.format">
@@ -277,7 +260,7 @@
                                 <td class="num warning">{{ r.p99 }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无数据</div>
                 </div>
 
@@ -288,7 +271,7 @@
                             <div class="card-desc">chunks & 音频字节数</div>
                         </div>
                     </div>
-                    <table class="table" v-if="trafficRows.length">
+                    <div class="table-wrap" v-if="trafficRows.length"><table class="table">
                         <thead><tr><th>格式</th><th>音频分片</th><th>音频字节</th></tr></thead>
                         <tbody>
                             <tr v-for="r in trafficRows" :key="r.format">
@@ -297,7 +280,7 @@
                                 <td class="num success">{{ r.audioBytes }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无数据</div>
                 </div>
 
@@ -308,7 +291,7 @@
                             <div class="card-desc">tts_upstream_errors_total · 按错误码聚合</div>
                         </div>
                     </div>
-                    <table class="table" v-if="errorRows.length">
+                    <div class="table-wrap" v-if="errorRows.length"><table class="table">
                         <thead><tr><th>错误码</th><th>次数</th></tr></thead>
                         <tbody>
                             <tr v-for="r in errorRows" :key="r.code">
@@ -316,7 +299,7 @@
                                 <td class="num danger">{{ r.value }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无错误</div>
                 </div>
             </div>
@@ -332,7 +315,7 @@
                             <div class="card-desc">限流 / 并发 / 鉴权失败</div>
                         </div>
                     </div>
-                    <table class="table">
+                    <div class="table-wrap"><table class="table">
                         <tbody>
                             <tr>
                                 <td class="label-cell">tts_ratelimit_rejected_total</td>
@@ -347,7 +330,7 @@
                                 <td class="num" :class="{ danger: authFailed > 0 }">{{ authFailed }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                 </div>
 
                 <div class="card">
@@ -357,7 +340,7 @@
                             <div class="card-desc">tts_usage_text_words_total · 按模型拆分</div>
                         </div>
                     </div>
-                    <table class="table" v-if="usageRows.length">
+                    <div class="table-wrap" v-if="usageRows.length"><table class="table">
                         <thead><tr><th>模型</th><th>字符数</th></tr></thead>
                         <tbody>
                             <tr v-for="r in usageRows" :key="r.model">
@@ -365,7 +348,7 @@
                                 <td class="num success">{{ r.value }}</td>
                             </tr>
                         </tbody>
-                    </table>
+                    </table></div>
                     <div v-else class="empty">暂无数据</div>
                 </div>
             </div>
@@ -376,22 +359,7 @@
     <script>
     const { createApp, ref, computed, onMounted } = Vue;
     // v0.3.0:/health 与 /metrics 已收口到鉴权接口,统一走带凭证头的 /api/admin/*
-    const { http, getKey, setThemePref, getThemePref, applyTheme } = window.admin;
-
-    // 主题切换(复用 admin.css 的 .theme-row;auto 跟随系统 + 手动锁定)
-    function bindStatusTheme() {
-        const render = () => {
-            const pref = getThemePref();
-            applyTheme();
-            document.querySelectorAll('#status-theme .theme-btn').forEach(b => {
-                b.classList.toggle('active', b.dataset.themePref === pref);
-            });
-        };
-        document.querySelectorAll('#status-theme .theme-btn').forEach(btn => {
-            btn.addEventListener('click', () => { setThemePref(btn.dataset.themePref); render(); });
-        });
-        render();
-    }
+    const { http, getKey } = window.admin;
 
     function parseProm(text) {
         const out = {};
@@ -665,7 +633,6 @@
             onMounted(() => {
                 // v0.3.0:本页已收口到管理鉴权,未登录先回登录页
                 if (!getKey()) { location.href = '/dashboard/login'; return; }
-                bindStatusTheme();
                 refresh();
                 setInterval(refresh, 10000);
             });

@@ -3,11 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TTS · 渠道管理</title>
+    <title>TTSHub · 渠道管理</title>
     <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
 </head>
 <body>
     <div id="app">
@@ -71,20 +75,20 @@
                                     <div class="cell-name">{{ c.name }}</div>
                                     <div class="cell-sub">#{{ c.id }}<template v-if="c.auto_ban"> · auto-ban</template></div>
                                 </td>
-                                <td><span class="cell-mono">{{ c.provider }}</span></td>
-                                <td>
+                                <td data-label="Provider"><span class="cell-mono">{{ c.provider }}</span></td>
+                                <td data-label="默认音色">
                                     <span class="tag" v-if="c.default_voice">{{ c.default_voice }}</span>
                                     <span class="text-mute" v-else>未设置</span>
                                 </td>
-                                <td><span class="cell-mono text-dim">{{ c.weight }}</span></td>
-                                <td><span class="cell-mono text-dim">{{ c.priority ?? 0 }}</span></td>
-                                <td>
+                                <td data-label="权重"><span class="cell-mono text-dim">{{ c.weight }}</span></td>
+                                <td data-label="优先级"><span class="cell-mono text-dim">{{ c.priority ?? 0 }}</span></td>
+                                <td data-label="状态">
                                     <span class="pill" :class="c.status === 1 ? 'pill-success' : 'pill-mute'">
                                         <span class="pill-dot"></span>
                                         {{ c.status === 1 ? '启用' : '停用' }}
                                     </span>
                                 </td>
-                                <td>
+                                <td data-label="测活">
                                     <template v-if="c._testing">
                                         <span class="text-mute">测试中…</span>
                                     </template>
@@ -116,7 +120,7 @@
                     <div v-else-if="channels.length === 0" class="empty">
                         <div class="empty-icon">⇄</div>
                         <div class="empty-title">还没有渠道</div>
-                        <div class="empty-desc">点击右上角「+ 新增渠道」添加第一个上游账号<br>无启用渠道时，音频请求返回 <span class="mono">503 no_channel</span></div>
+                        <div class="empty-desc">点击「+ 新增渠道」添加第一个上游账号<br>无启用渠道时，音频请求返回 <span class="mono">503 no_channel</span></div>
                         <button class="btn btn-primary" @click="openCreate">+ 新增渠道</button>
                     </div>
 

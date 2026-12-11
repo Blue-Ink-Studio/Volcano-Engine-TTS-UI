@@ -3,11 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f4f1">
     <title>TTSHub · 系统设置</title>
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
-    <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
     <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
 </head>
 <body>
     <div id="app">
@@ -17,96 +21,85 @@
             <main class="main">
                 <header class="page-head">
                     <div>
+                        <div class="page-eyebrow">Workspace / Configuration</div>
                         <h1 class="page-title">系统设置</h1>
-                        <p class="page-sub">鉴权、上游凭证、默认路由与跨域</p>
+                        <p class="page-sub">管理访问凭证、语音路由与跨域策略。敏感配置会被脱敏显示。</p>
+                    </div>
+                    <div class="page-actions">
+                        <a class="btn btn-quiet" href="/dashboard/status">
+                            查看服务状态
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 17L17 7M7 7h10v10"/></svg>
+                        </a>
                     </div>
                 </header>
 
-                <div v-if="settings && !settings.cors_configured" class="alert alert-warning">
-                    <span class="alert-icon">⚠</span>
+                <div v-if="settingsLoaded && settings.cors_configured === false" class="alert alert-warning" role="alert">
+                    <span class="alert-icon">!</span>
                     <div class="alert-body">
-                        <div class="alert-title">跨域 CORS 未配置</div>
-                        <div class="alert-desc">同源可用,跨域请求会被 403。在下方「跨域 CORS」卡片中配置允许的来源。</div>
+                        <div class="alert-title">跨域访问尚未开放</div>
+                        <div class="alert-desc">同源请求不受影响；浏览器跨域请求会被拒绝。可在下方配置允许的来源。</div>
+                    </div>
+                </div>
+                <div v-else-if="settingsError" class="alert alert-danger" role="alert">
+                    <span class="alert-icon">!</span>
+                    <div class="alert-body">
+                        <div class="alert-title">无法读取系统设置</div>
+                        <div class="alert-desc">跨域等配置状态未知，不代表已关闭。{{ settingsError }}</div>
+                        <button type="button" class="alert-action" @click="reloadAll">重新加载</button>
                     </div>
                 </div>
 
                 <div class="settings-grid">
-                    <div class="card">
+                    <section class="card">
                         <div class="card-head">
                             <div>
-                                <div class="card-title">注册与赠送</div>
-                                <div class="card-sub">控制 <code>/register</code> 是否开放，以及自助注册赠送的初始余额</div>
-                            </div>
-                            <span class="pill" :class="regForm.allow_register ? 'pill-success' : 'pill-mute'">
-                                <span class="pill-dot"></span>{{ regForm.allow_register ? '已开放' : '已关闭' }}
-                            </span>
-                        </div>
-                        <div class="field">
-                            <label class="check">
-                                <input type="checkbox" v-model="regForm.allow_register">
-                                <span>允许自由注册（<code>allow_register</code>）</span>
-                            </label>
-                            <div class="hint">
-                                关闭时 <code>POST /api/auth/register</code> 返 403 <code>register_disabled</code>，
-                                登录/注册页的「注册」链接也会隐藏。默认关闭：公共实例上「空密码管理员 + 开放注册」是危险组合，请先给管理员设密。
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>注册赠送额度（<code>init_balance</code>）</label>
-                            <input type="number" step="1" min="0" v-model.number="regForm.init_balance" placeholder="0">
-                            <div class="hint">
-                                仅对**自助注册**生效（管理员建号默认 0，可单独填）；赠送会写入余额流水
-                                <code>type=grant, source=register_bonus</code>。
-                            </div>
-                        </div>
-                        <div class="actions">
-                            <button class="btn" @click="loadSettings">重置</button>
-                            <button class="btn btn-primary" @click="saveRegister" :disabled="savingRegister">
-                                {{ savingRegister ? '保存中...' : '保存注册设置' }}
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-head">
-                            <div>
-                                <div class="card-title">鉴权 Key</div>
-                                <div class="card-sub">客户端调用 <code>/v1/audio/speech</code>。管理后台登录改用 <code>admin_key</code>(未配置时回退用本 Key)</div>
+                                <div class="card-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                                    访问鉴权
+                                </div>
+                                <div class="card-sub">客户端调用与管理后台的访问凭证</div>
                             </div>
                             <span class="pill pill-accent">敏感</span>
                         </div>
+                        <div class="settings-note" style="margin-bottom: 20px;">业务接口使用 <code>/v1/audio/speech</code>，客户端凭据即下方 Key；管理后台以账号登录为主，<code>admin_key</code> 仅作运维兜底。</div>
                         <div class="field">
-                            <label>当前 Key</label>
+                            <label>客户端 Key（只读）</label>
                             <div class="input-static">{{ settings.auth_key || '(未设置)' }}</div>
+                            <div class="hint">该 Key 已停用自助轮换，如需更换请直接改库或重新初始化。</div>
                         </div>
                         <div class="field">
-                            <label>替换为新 Key</label>
+                            <label>独立管理凭证 admin_key</label>
+                            <div class="input-static" style="margin-bottom: 8px;">{{ settings.admin_key || (settings.admin_key_source === 'auth_key' ? '未单独配置（回退用客户端 Key）' : '(未设置)') }}</div>
                             <div class="input-group">
-                                <input type="password" v-model="authKeyInput" :placeholder="settings.auth_key_set ? '不改留空' : '输入新 Key'">
-                                <button class="btn btn-primary" @click="saveAuthKey" :disabled="!authKeyInput">更新</button>
+                                <input type="password" v-model="adminKeyInput" placeholder="留空则不改动；输入新值即覆盖">
+                                <button class="btn btn-primary" @click="saveAdminKey" :disabled="!adminKeyInput">更新</button>
                             </div>
-                            <div class="hint">改了之后,你的浏览器 401 自动跳回登录页,用新 Key 重登。</div>
+                            <div class="hint">仅用于无账号时的管理接口调用；设置后不影响正常登录。</div>
                         </div>
-                    </div>
+                    </section>
 
-                    <div class="card">
+                    <section class="card">
                         <div class="card-head">
                             <div>
-                                <div class="card-title">火山引擎上游凭证</div>
-                                <div class="card-sub">调火山 v3 上游用的凭证与默认路由</div>
+                                <div class="card-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
+                                    上游与默认路由
+                                </div>
+                                <div class="card-sub">未显式传参时，请求将使用这里的默认值</div>
                             </div>
+                            <span class="card-index">UPSTREAM / 02</span>
                         </div>
                         <div class="field">
-                            <label>当前 API Key</label>
+                            <label>当前火山 API Key</label>
                             <div class="input-static">{{ settings.api_key || '(未设置)' }}</div>
                         </div>
                         <div class="field">
                             <label>替换为新 API Key</label>
                             <div class="input-group">
-                                <input type="password" v-model="apiKeyInput" :placeholder="settings.api_key_set ? '不改留空' : '输入新 API Key'">
+                                <input type="password" v-model="apiKeyInput" :placeholder="settings.api_key_set ? '留空则不修改' : '输入新 API Key'">
                                 <button class="btn btn-primary" @click="saveApiKey" :disabled="!apiKeyInput">更新</button>
                             </div>
-                            <div class="hint">独立端点 PUT /api/settings/api-key,与其他字段分开传输</div>
+                            <div class="hint">通过独立端点安全更新，不会与其他设置混合提交。</div>
                         </div>
                         <div class="divider"></div>
                         <div class="grid-2">
@@ -117,10 +110,10 @@
                             <div class="field">
                                 <label>默认音色 (name)</label>
                                 <select v-model="settingsForm.default_speaker">
-                                    <option value="">— 选择 —</option>
+                                    <option value="">— 选择音色 —</option>
                                     <option v-for="v in voices" :key="v.name" :value="v.name">{{ v.name }}</option>
                                 </select>
-                                <div class="hint">必须是「音色」tab 里存在的 name</div>
+                                <div class="hint">选项来自当前音色库</div>
                             </div>
                             <div class="field">
                                 <label>默认输出格式</label>
@@ -143,38 +136,51 @@
                             </div>
                         </div>
                         <div class="actions">
-                            <button class="btn" @click="resetSettingsForm">重置</button>
-                            <button class="btn btn-primary" @click="saveSettings" :disabled="savingSettings">{{ savingSettings ? '保存中...' : '保存设置' }}</button>
+                            <button class="btn" @click="resetSettingsForm">放弃更改</button>
+                            <button class="btn btn-primary" @click="saveSettings" :disabled="savingSettings">{{ savingSettings ? '正在保存…' : '保存默认路由' }}</button>
                         </div>
-                    </div>
+                    </section>
 
-                    <div class="card">
+                    <section class="card settings-cors">
                         <div class="card-head">
                             <div>
-                                <div class="card-title">跨域 CORS</div>
-                                <div class="card-sub">控制哪些前端域名能跨域调 <code>/v1/audio/speech</code></div>
+                                <div class="card-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
+                                    跨域访问控制
+                                </div>
+                                <div class="card-sub">精确控制哪些 Web 应用可以从浏览器调用语音接口</div>
                             </div>
-                            <span class="pill" :class="settings.cors_configured ? 'pill-success' : 'pill-mute'">
+                            <span class="pill" :class="settingsLoaded && settings.cors_configured ? 'pill-success' : 'pill-mute'">
                                 <span class="pill-dot"></span>
-                                {{ settings.cors_configured ? '已配置' : '未配置' }}
+                                {{ !settingsLoaded ? (settingsError ? '读取失败' : '读取中…') : (settings.cors_configured ? '策略已生效' : '仅允许同源') }}
                             </span>
                         </div>
-                        <div class="field">
-                            <label class="check">
-                                <input type="checkbox" v-model="corsForm.allow_all">
-                                <span>允许所有来源 (<code>*</code>)</span>
-                            </label>
-                            <div class="hint">勾上后下面白名单失效。仅测试用</div>
+                        <div class="settings-cors-body">
+                            <div>
+                                <div class="field">
+                                    <label class="check">
+                                        <input type="checkbox" v-model="corsForm.allow_all">
+                                        <span>允许所有来源 (<code>*</code>)</span>
+                                    </label>
+                                    <div class="hint">仅建议用于临时测试。开启后，下方来源白名单将不再生效。</div>
+                                </div>
+                                <div class="settings-note">当前策略<br><span class="text-accent mono">{{ corsCurrentLabel }}</span></div>
+                            </div>
+                            <div class="field" v-if="!corsForm.allow_all">
+                                <label>允许的来源</label>
+                                <textarea v-model="corsForm.origins" rows="4" placeholder="https://app.example.com&#10;https://admin.example.com" class="textarea"></textarea>
+                                <div class="hint">每行填写一个完整来源，包含协议与域名，不要添加路径。</div>
+                            </div>
+                            <div class="field" v-else>
+                                <label>通配模式</label>
+                                <div class="input-static">* · 所有浏览器来源均可访问</div>
+                                <div class="hint">关闭通配模式后即可恢复白名单编辑。</div>
+                            </div>
+                            <div class="actions">
+                                <button class="btn btn-primary" @click="saveCors" :disabled="savingCors">{{ savingCors ? '正在保存…' : '保存跨域策略' }}</button>
+                            </div>
                         </div>
-                        <div class="field" v-if="!corsForm.allow_all">
-                            <label>允许的来源</label>
-                            <textarea v-model="corsForm.origins" rows="4" placeholder="https://app.example.com&#10;https://admin.example.com" class="textarea"></textarea>
-                            <div class="hint">一行一个。当前: <span class="text-accent mono">{{ corsCurrentLabel }}</span></div>
-                        </div>
-                        <div class="actions">
-                            <button class="btn btn-primary" @click="saveCors" :disabled="savingCors">{{ savingCors ? '保存中...' : '保存 CORS' }}</button>
-                        </div>
-                    </div>
+                    </section>
                 </div>
             </main>
         </div>
@@ -183,23 +189,22 @@
     <script src="/dashboard/admin-shell.js"></script>
     <script>
     const { createApp, ref, computed, onMounted } = Vue;
-    const { http, getKey, setKey, clearKey, toast, mountShell } = window.admin;
+    const { http, getKey, setKey, clearKey, toast, mountShell, setCorsConfigured } = window.admin;
     createApp({
         setup() {
             const overview = ref({});
             const voices = ref([]);
             const settings = ref({});
+            const settingsLoaded = ref(false); // 设置读到后才允许渲染依赖配置值的提示，避免刷新时闪一下
+            const settingsError = ref('');      // 读取失败时给中性提示，不能静默假装一切正常
             const settingsForm = ref({ default_resource_id: '', default_speaker: '', default_format: 'mp3', sample_rate: 24000, model: '' });
             const apiKeyInput = ref('');
-            const authKeyInput = ref('');
-
-            // STAGE4:注册开关 + 注册赠送额度(字段名 allow_register / init_balance;接口是 PUT 不是 POST)
-            const regForm = ref({ allow_register: false, init_balance: 0 });
-            const savingRegister = ref(false);
+            const adminKeyInput = ref('');
 
             const corsForm = ref({ allow_all: false, origins: '' });
             const savingCors = ref(false);
             const corsCurrentLabel = computed(() => {
+                if (!settingsLoaded.value) return settingsError.value ? '读取失败' : '读取中…';
                 if (!settings.value) return '未配置';
                 if (settings.value.cors_allow_all) return '允许所有来源(*)';
                 if (settings.value.cors_origins) return settings.value.cors_origins;
@@ -209,8 +214,18 @@
             const savingSettings = ref(false);
 
             const loadSettings = async () => {
-                const r = await http.get('/settings');
+                let r;
+                try {
+                    r = await http.get('/settings');
+                } catch (e) {
+                    settingsError.value = e.response?.data?.error?.message || e.message || '请求失败';
+                    toast('err', '读取系统设置失败: ' + settingsError.value);
+                    return;
+                }
+                settingsError.value = '';
                 settings.value = r.data;
+                settingsLoaded.value = true;
+                setCorsConfigured(!!r.data.cors_configured);
                 settingsForm.value = {
                     default_resource_id: r.data.default_resource_id || '',
                     default_speaker: r.data.default_speaker || '',
@@ -221,10 +236,6 @@
                 corsForm.value = {
                     allow_all: !!r.data.cors_allow_all,
                     origins: r.data.cors_origins || '',
-                };
-                regForm.value = {
-                    allow_register: !!r.data.allow_register,
-                    init_balance: (r.data.init_balance === undefined || r.data.init_balance === null) ? 0 : Number(r.data.init_balance),
                 };
             };
             const loadVoices = async () => {
@@ -274,61 +285,34 @@
                     toast('err', '更新失败: ' + (e.response?.data?.error?.message || e.message));
                 }
             };
-            const saveAuthKey = async () => {
-                if (!authKeyInput.value) return;
+            const saveAdminKey = async () => {
+                if (!adminKeyInput.value) return;
                 try {
-                    await http.put('/settings/auth-key', { auth_key: authKeyInput.value });
-                    authKeyInput.value = '';
-                    setTimeout(() => {
-                        clearKey();
-                        location.href = '/dashboard/login';
-                    }, 200);
-                    toast('ok', 'Auth Key 已更新,请用新 Key 重新登录');
+                    await http.put('/settings/admin-key', { admin_key: adminKeyInput.value });
+                    adminKeyInput.value = '';
+                    await loadSettings();
+                    toast('ok', 'admin_key 已更新');
                 } catch (e) {
                     toast('err', '更新失败: ' + (e.response?.data?.error?.message || e.message));
                 }
             };
             const resetSettingsForm = () => { loadSettings(); };
 
-            // 注册设置:PUT /api/settings(GET/PUT;别名 /api/admin/settings 同一 handler)
-            const saveRegister = async () => {
-                savingRegister.value = true;
-                try {
-                    const bal = regForm.value.init_balance;
-                    if (bal !== null && bal !== '' && (!Number.isInteger(Number(bal)) || Number(bal) < 0)) {
-                        toast('err', '注册赠送额度必须是非负整数');
-                        return;
-                    }
-                    await http.put('/settings', {
-                        allow_register: !!regForm.value.allow_register,
-                        init_balance: Number(bal) || 0,
-                    });
-                    await loadSettings();
-                    toast('ok', '注册设置已保存');
-                } catch (e) {
-                    const code = e.response?.data?.error?.code;
-                    const msg = e.response?.data?.error?.message || e.message;
-                    toast('err', code === 'invalid_value' ? '参数非法：init_balance 必须是非负整数' : ('保存失败: ' + msg));
-                } finally { savingRegister.value = false; }
-            };
-
             onMounted(() => {
                 if (!getKey()) { location.href = '/dashboard/login'; return; }
                 mountShell({
                     activeNav: 'settings',
                     overview: overview.value,
-                    corsConfigured: !!(settings.value && settings.value.cors_configured),
                     onReload: reloadAll,
                 });
                 reloadAll();
             });
 
             return {
-                overview, voices, settings, settingsForm, apiKeyInput, authKeyInput,
+                overview, voices, settings, settingsLoaded, settingsError, settingsForm, apiKeyInput, adminKeyInput,
                 savingSettings, savingCors,
                 corsForm, corsCurrentLabel, saveCors,
-                regForm, savingRegister, saveRegister,
-                saveSettings, saveApiKey, saveAuthKey, resetSettingsForm,
+                saveSettings, saveApiKey, saveAdminKey, resetSettingsForm,
                 reloadAll,
             };
         },

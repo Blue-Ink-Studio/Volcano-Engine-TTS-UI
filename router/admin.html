@@ -3,11 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TTSHub · 仪表盘</title>
+    <meta name="theme-color" content="#f4f4f1">
+    <title>TTSHub · 概览</title>
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
-    <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
     <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
 </head>
 <body>
     <div id="app">
@@ -17,62 +21,158 @@
             <main class="main">
                 <header class="page-head">
                     <div>
-                        <h1 class="page-title">仪表盘</h1>
-                        <p class="page-sub">运行状态、版本与资源总览</p>
+                        <div class="page-eyebrow">Workspace / Overview</div>
+                        <h1 class="page-title">你的语音工作台</h1>
+                        <p class="page-sub">这里是你语音服务的实时快照，所有关键状态一目了然。</p>
+                    </div>
+                    <div class="page-actions">
+                        <span class="pill" :class="overview.installed ? 'pill-success' : 'pill-warning'">
+                            <span class="pill-dot"></span>
+                            {{ overview.installed ? '所有系统正常' : '等待完成配置' }}
+                        </span>
                     </div>
                 </header>
 
-                <div class="stat-grid">
-                    <div class="stat-card">
+                <section class="overview-hero" aria-label="服务运行状态">
+                    <div class="hero-copy">
+                        <div class="hero-kicker">Live service pulse</div>
+                        <h2 class="hero-title">{{ overview.installed ? '声音已就绪，' : '还差一步，' }}<br>{{ overview.installed ? '随时响应调用。' : '开启你的语音服务。' }}</h2>
+                        <p class="hero-desc">{{ overview.installed ? 'OpenAI 兼容接口与火山引擎上游已连接。你可以继续管理音色，或查看请求的实时表现。' : '完成安装引导后即可配置上游凭证、默认路由与第一批音色。' }}</p>
+                        <div class="hero-actions">
+                            <a class="btn btn-primary" href="/dashboard/voices">
+                                管理音色
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                            </a>
+                            <a class="btn" href="/dashboard/status">查看服务监控</a>
+                        </div>
+                    </div>
+                    <div class="hero-visual">
+                        <div class="wave-orb" aria-hidden="true">
+                            <div class="wave-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                        </div>
+                        <div class="hero-visual-label">Current mode</div>
+                        <div class="hero-visual-value">{{ overview.mode || 'loading' }}</div>
+                    </div>
+                </section>
+
+                <section class="stat-grid" aria-label="核心指标">
+                    <article class="stat-card accent">
                         <div class="stat-top">
-                            <span class="stat-label">运行模式</span>
-                            <span class="pill" :class="overview.installed ? 'pill-success' : 'pill-accent'">
-                                <span class="pill-dot"></span>
-                                {{ overview.installed ? '已就绪' : '待配置' }}
+                            <span class="stat-label">音色资源</span>
+                            <span class="stat-icon">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
                             </span>
                         </div>
-                        <div class="stat-value" :class="overview.installed ? 'text-success' : 'text-accent'">{{ overview.mode || '—' }}</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-top"><span class="stat-label">音色</span></div>
-                        <div class="stat-value">{{ overview.voice_count ?? 0 }}<span class="stat-unit">条</span></div>
-                        <div class="stat-foot">
-                            <span class="text-success">{{ overview.voice_enabled_count ?? 0 }}</span> 启用 ·
-                            <span class="text-dim">{{ (overview.voice_count ?? 0) - (overview.voice_enabled_count ?? 0) }}</span> 停用
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-top"><span class="stat-label">运行时间</span></div>
-                        <div class="stat-value">{{ formatUptime(overview.uptime_seconds) }}</div>
-                        <div class="stat-foot text-dim">{{ formatStart(overview.start_time) }}</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-top"><span class="stat-label">数据库</span></div>
-                        <div class="stat-value mono" style="font-size: 15px; word-break: break-all;">{{ shortPath(overview.db_path) || '—' }}</div>
-                        <div class="stat-foot text-dim mono" style="font-size: 10px; word-break: break-all;">{{ overview.db_path || '' }}</div>
-                    </div>
-                </div>
+                        <div class="stat-value">{{ overview.voice_count ?? 0 }}<span class="stat-unit">个音色</span></div>
+                        <div class="stat-foot"><span class="text-success">{{ overview.voice_enabled_count ?? 0 }} 个启用</span> · {{ (overview.voice_count ?? 0) - (overview.voice_enabled_count ?? 0) }} 个停用</div>
+                    </article>
 
-                <div class="card">
-                    <div class="card-head">
-                        <div>
-                            <div class="card-title">系统信息</div>
-                            <div class="card-sub">运行版本与资源</div>
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span class="stat-label">持续运行</span>
+                            <span class="stat-icon info">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                            </span>
                         </div>
-                    </div>
-                    <dl class="kv">
-                        <div class="kv-row"><dt>Commit</dt><dd class="mono">{{ overview.commit || 'dev' }}</dd></div>
-                        <div class="kv-row"><dt>版本</dt><dd class="mono">{{ overview.version || '—' }}</dd></div>
-                        <div class="kv-row"><dt>运行模式</dt><dd>{{ overview.mode || '—' }}</dd></div>
-                        <div class="kv-row"><dt>数据库路径</dt><dd class="mono text-dim">{{ overview.db_path || '—' }}</dd></div>
-                        <div class="kv-row"><dt>锁文件</dt><dd class="mono text-dim">{{ overview.lock_path || '—' }}</dd></div>
-                        <div class="kv-row">
-                            <dt>内存</dt>
-                            <dd class="mono text-dim">
-                                goroutines {{ overview.memory?.goroutines ?? '—' }} · heap {{ formatBytes(overview.memory?.heap_alloc) }}
-                            </dd>
+                        <div class="stat-value">{{ formatUptime(overview.uptime_seconds) }}</div>
+                        <div class="stat-foot">启动于 {{ formatStart(overview.start_time) }}</div>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span class="stat-label">堆内存</span>
+                            <span class="stat-icon success">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+                            </span>
                         </div>
-                    </dl>
+                        <div class="stat-value">{{ formatBytes(overview.memory?.heap_alloc) }}</div>
+                        <div class="stat-foot">{{ overview.memory?.goroutines ?? '—' }} 个 goroutines 正在运行</div>
+                    </article>
+
+                    <article class="stat-card">
+                        <div class="stat-top">
+                            <span class="stat-label">当前版本</span>
+                            <span class="stat-icon warning">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+                            </span>
+                        </div>
+                        <div class="stat-value">{{ overview.version || '—' }}</div>
+                        <div class="stat-foot mono">commit {{ overview.commit || 'dev' }}</div>
+                    </article>
+                </section>
+
+                <div class="dashboard-lower">
+                    <section class="card">
+                        <div class="card-head">
+                            <div>
+                                <div class="card-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="20"/></svg>
+                                    运行档案
+                                </div>
+                                <div class="card-sub">这个实例的运行状态与数据存放位置</div>
+                            </div>
+                            <span class="card-index">INSTANCE / 01</span>
+                        </div>
+                        <dl class="kv">
+                            <div class="kv-row"><dt>运行模式</dt><dd>
+                                <span class="pill pill-accent">{{ overview.mode || '—' }}</span>
+                                <span class="kv-note">{{ overview.installed ? '安装已完成，服务可直接调用' : '等待完成安装引导' }}</span>
+                            </dd></div>
+                            <div class="kv-row"><dt>可用渠道</dt><dd>
+                                <span class="kv-strong">{{ overview.channel_enabled_count ?? '—' }}</span> 个启用
+                                <span class="kv-note">/ 共 {{ overview.channel_count ?? 0 }} 个</span>
+                                <span v-if="overview.channel_enabled_count === 0" class="kv-warn">暂无可用渠道，音频请求会返回 503</span>
+                            </dd></div>
+                            <div class="kv-row"><dt>数据存储</dt><dd class="kv-path">
+                                <span class="kv-note">SQLite 单文件</span>
+                                <button type="button" class="kv-copy" @click="copyDbPath" :title="overview.db_path">
+                                    {{ dbFileName }}
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                                </button>
+                            </dd></div>
+                            <div class="kv-row"><dt>启动时间</dt><dd>
+                                {{ formatStart(overview.start_time) }}
+                                <span class="kv-note">{{ formatUptime(overview.uptime_seconds) }}</span>
+                            </dd></div>
+                        </dl>
+                    </section>
+
+                    <aside class="card quick-card">
+                        <div class="card-head">
+                            <div>
+                                <div class="card-title">快捷入口</div>
+                                <div class="card-sub">继续完成常见管理工作</div>
+                            </div>
+                            <span class="card-index">SHORTCUTS</span>
+                        </div>
+                        <div class="quick-list">
+                            <a class="quick-link" href="/dashboard/voices">
+                                <span class="quick-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg></span>
+                                <span class="quick-link-text"><span class="quick-link-title">浏览音色库</span><span class="quick-link-sub">新增、筛选与启停音色</span></span>
+                                <span class="quick-arrow">↗</span>
+                            </a>
+                            <a class="quick-link" href="/dashboard/channels">
+                                <span class="quick-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/></svg></span>
+                                <span class="quick-link-text"><span class="quick-link-title">管理上游渠道</span><span class="quick-link-sub">服务商、凭证与默认音色</span></span>
+                                <span class="quick-arrow">↗</span>
+                            </a>
+                            <a class="quick-link" href="/dashboard/users">
+                                <span class="quick-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c0-3.4 2.8-5.6 6.2-5.6s6.2 2.2 6.2 5.6"/><path d="M16.5 4.6a3.4 3.4 0 0 1 0 6.8"/><path d="M18 14.7c2 .7 3.4 2.4 3.4 4.8"/></svg></span>
+                                <span class="quick-link-text"><span class="quick-link-title">管理用户与额度</span><span class="quick-link-sub">角色、余额与用量</span></span>
+                                <span class="quick-arrow">↗</span>
+                            </a>
+                            <a class="quick-link" href="/dashboard/settings">
+                                <span class="quick-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="17" r="2" fill="currentColor"/></svg></span>
+                                <span class="quick-link-text"><span class="quick-link-title">调整默认路由</span><span class="quick-link-sub">格式、采样率与上游凭证</span></span>
+                                <span class="quick-arrow">↗</span>
+                            </a>
+                            <a class="quick-link" href="/dashboard/status">
+                                <span class="quick-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg></span>
+                                <span class="quick-link-text"><span class="quick-link-title">查看请求表现</span><span class="quick-link-sub">成功率、延迟与上游流量</span></span>
+                                <span class="quick-arrow">↗</span>
+                            </a>
+                        </div>
+                    </aside>
                 </div>
             </main>
         </div>
@@ -80,11 +180,28 @@
 
     <script src="/dashboard/admin-shell.js"></script>
     <script>
-    const { createApp, ref, onMounted } = Vue;
-    const { http, getKey, formatUptime, shortPath, formatBytes, formatStart, mountShell } = window.admin;
+    const { createApp, ref, computed, onMounted } = Vue;
+    const { http, getKey, toast, formatUptime, shortPath, formatBytes, formatStart, mountShell } = window.admin;
     createApp({
         setup() {
             const overview = ref({});
+
+            // 只裸露文件名，完整路径放 title 并可一键复制，避免长路径撑破版面
+            const dbFileName = computed(() => {
+                const p = overview.value.db_path;
+                return p ? String(p).split('/').pop() : 'tts.db';
+            });
+
+            const copyDbPath = async () => {
+                const p = overview.value.db_path;
+                if (!p) return;
+                try {
+                    await navigator.clipboard.writeText(p);
+                    toast('ok', '已复制数据库路径');
+                } catch (e) {
+                    toast('err', '复制失败，完整路径：' + p);
+                }
+            };
 
             const loadOverview = async () => {
                 try { overview.value = (await http.get('/admin/overview')).data; }
@@ -95,11 +212,11 @@
 
             onMounted(() => {
                 if (!getKey()) { location.href = '/dashboard/login'; return; }
-                mountShell({ activeNav: 'dashboard', overview: overview.value, voiceCount: overview.value.voice_count, onReload: loadOverview });
+                mountShell({ activeNav: 'dashboard', overview: overview.value, voiceCount: overview.value.voice_count, channelCount: overview.value.channel_count, onReload: loadOverview });
                 loadOverview();
             });
 
-            return { overview, formatUptime, shortPath, formatBytes, formatStart, loadOverview };
+            return { overview, dbFileName, copyDbPath, formatUptime, shortPath, formatBytes, formatStart, loadOverview };
         },
     }).mount('#app');
     </script>

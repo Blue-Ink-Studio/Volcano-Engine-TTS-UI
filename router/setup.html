@@ -3,232 +3,290 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#191a1f">
     <title>TTSHub · 安装引导</title>
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
-    <!-- 明暗自适应:加载前设 data-theme,刷新不闪(STAGE5 起 /setup 也支持明暗 + 手动锁定) -->
-    <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
-    <link rel="stylesheet" href="/dashboard/admin.css">
     <style>
-        /* ===== 安装分步专用(复用 admin.css 变量,明暗自动适配) ===== */
-        .setup-steps { display: flex; align-items: center; gap: 0; margin: 22px 0 20px; }
-        .setup-step { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-        .setup-step-num {
-            width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 12px; font-weight: 600;
-            background: var(--bg-elev); color: var(--text-mute); border: 1px solid var(--border);
-            transition: all .15s;
+        :root {
+            --bg: #f4f4f1; --bg-card: #fdfdfc; --bg-elev: #f8f8f6; --bg-hover: #efefeb;
+            --border: #e3e3de; --border-strong: #cecec7;
+            --text: #202126; --text-dim: #62636c; --text-mute: #6d6e76;
+            --accent: #5b5bd6; --accent-strong: #4848bd; --accent-hover: #6c6ce5;
+            --accent-soft: #eeeeff; --accent-glow: rgba(91,91,214,.20); --on-accent: #fff;
+            --success: #18794e; --success-soft: #e9f6ef;
+            --warning: #9a5b07; --danger: #c4374f; --danger-soft: #fff0f2;
+            --radius: 10px; --radius-lg: 16px; --radius-xl: 24px;
+            --shadow: 0 8px 28px rgba(28,28,32,.07); --shadow-lg: 0 24px 64px rgba(28,28,32,.14);
+            --font-sans: "Noto Sans SC", "Manrope", "PingFang SC", sans-serif;
+            --font-display: "Manrope", "Noto Sans SC", "PingFang SC", sans-serif;
+            --font-mono: "IBM Plex Mono", Consolas, monospace;
+            --ease-out: cubic-bezier(.16,1,.3,1);
         }
-        .setup-step.active .setup-step-num { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
-        .setup-step.done .setup-step-num { background: var(--success-soft); color: var(--success); border-color: rgba(34,197,94,.3); }
-        .setup-step-label { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .setup-step.active .setup-step-label, .setup-step.done .setup-step-label { color: var(--text); font-weight: 500; }
-        .setup-line { flex: 1; height: 1px; background: var(--border); margin: 0 12px; min-width: 14px; }
-        .setup-step.done + .setup-line { background: var(--accent); opacity: .4; }
-
-        .setup-panel { text-align: left; }
-        .setup-panel .step-title { font-size: 16px; font-weight: 600; }
-        .setup-panel .step-sub { font-size: 12px; color: var(--text-dim); margin: 6px 0 18px; line-height: 1.6; }
-
-        .setup-token-box {
-            background: var(--bg-elev); border: 1px solid var(--border);
-            border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px;
-            font-size: 12px; color: var(--text-dim); line-height: 1.7;
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: var(--font-sans); background: var(--bg); color: var(--text); min-height: 100vh; padding: 16px; font-size: 14px; line-height: 1.65; letter-spacing: .01em; -webkit-font-smoothing: antialiased; }
+        button, input, select { font: inherit; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+        ::selection { background: #e2e2ff; color: var(--accent-strong); }
+        #app { max-width: 1240px; margin: 0 auto; }
+        .setup-layout { display: grid; grid-template-columns: 300px minmax(0,1fr); gap: 22px; min-height: calc(100vh - 32px); }
+        .setup-aside { position: sticky; top: 16px; height: calc(100vh - 32px); padding: 28px 24px; border-radius: var(--radius-xl); background: #191a1f; color: #f8f8fb; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 40px rgba(25,26,31,.13); }
+        .setup-aside::after { content: ""; position: absolute; width: 280px; height: 280px; left: -150px; bottom: -100px; border: 1px solid rgba(255,255,255,.08); border-radius: 50%; box-shadow: 0 0 0 48px rgba(255,255,255,.022), 0 0 0 96px rgba(255,255,255,.014); pointer-events: none; }
+        .setup-brand { display: flex; align-items: center; gap: 11px; position: relative; z-index: 1; }
+        .setup-brand-mark { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); display: inline-flex; align-items: center; justify-content: center; color: #fff; box-shadow: 0 8px 24px var(--accent-glow); }
+        .setup-brand-mark svg { width: 22px; height: 22px; }
+        .setup-brand-name { font-family: var(--font-display); font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
+        .setup-brand-sub { font-family: var(--font-mono); font-size: 9px; color: #858691; letter-spacing: .1em; }
+        .setup-intro { margin: 48px 4px 34px; position: relative; z-index: 1; }
+        .setup-eyebrow { font-family: var(--font-mono); font-size: 9px; color: #aaaaf5; letter-spacing: .12em; }
+        .setup-intro h2 { margin-top: 13px; font-family: var(--font-display); font-size: 27px; line-height: 1.3; letter-spacing: -.04em; font-weight: 600; }
+        .setup-intro p { margin-top: 13px; color: #9b9ca6; font-size: 11px; line-height: 1.8; }
+        .steps { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 0; }
+        .step { display: flex; align-items: center; gap: 12px; min-height: 46px; color: #92939e; }
+        .step-num { width: 29px; height: 29px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 10px; font-weight: 500; flex-shrink: 0; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); }
+        .step.active .step-num { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 5px 16px var(--accent-glow); }
+        .step.done .step-num { background: rgba(110,215,168,.11); color: #8ce0b8; border-color: rgba(110,215,168,.20); }
+        .step-label { font-size: 12px; font-weight: 500; }
+        .step.active .step-label { color: #f4f4fa; }
+        .step.done .step-label { color: #b4b5be; }
+        .step-line { width: 1px; height: 20px; background: rgba(255,255,255,.10); margin-left: 18px; }
+        .step.done + .step-line { background: rgba(170,170,245,.42); }
+        .setup-aside-foot { position: relative; z-index: 1; margin-top: auto; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.08); color: #92939e; font-family: var(--font-mono); font-size: 9px; line-height: 1.8; }
+        .setup-main { min-width: 0; padding: 24px clamp(8px,2.5vw,30px) 40px; }
+        .header { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; margin-bottom: 30px; }
+        .header-text .eyebrow { font-family: var(--font-mono); color: var(--accent); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 10px; }
+        .header-text h1 { font-family: var(--font-display); font-size: clamp(28px,3.5vw,38px); font-weight: 650; letter-spacing: -.045em; line-height: 1.2; }
+        .header-text .sub { font-size: 12px; color: var(--text-dim); margin-top: 9px; max-width: 600px; }
+        .setup-progress { flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); }
+        .setup-progress b { color: var(--accent); font-size: 24px; font-weight: 500; }
+        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; padding: clamp(22px,3vw,32px); margin-bottom: 16px; box-shadow: 0 1px 2px rgba(28,28,32,.035); }
+        .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 26px; gap: 14px; }
+        .card-title { font-family: var(--font-display); font-size: 18px; font-weight: 650; display: flex; align-items: center; gap: 10px; letter-spacing: -.025em; }
+        .card-title svg { width: 19px; height: 19px; color: var(--accent); flex-shrink: 0; }
+        .card-sub { font-size: 11px; color: var(--text-dim); margin-top: 7px; line-height: 1.75; }
+        .step-badge { font-family: var(--font-mono); font-size: 9px; padding: 5px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-strong); border: 1px solid #dcdcf8; white-space: nowrap; }
+        .field { margin-bottom: 20px; }
+        .field label { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 8px; font-weight: 600; }
+        .field label .req { color: var(--danger); margin-left: 3px; }
+        .field input, .field select { width: 100%; min-height: 45px; background: var(--bg-elev); border: 1px solid var(--border); color: var(--text); padding: 10px 13px; border-radius: var(--radius); font-size: 12px; transition: border-color .18s, box-shadow .18s, background .18s; }
+        .field input::placeholder { color: var(--text-mute); }
+        .field input:focus, .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); background: #fff; }
+        .field select { appearance: none; cursor: pointer; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path fill='%2362636c' d='M6 8L1 3h10z'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
+        .field .hint { font-size: 10px; color: var(--text-mute); margin-top: 7px; line-height: 1.75; }
+        .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .field-row .field { margin-bottom: 0; }
+        code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-elev); padding: 2px 5px; border-radius: 5px; color: var(--accent-strong); border: 1px solid var(--border); }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .voice-row { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1.2fr 38px; gap: 9px; align-items: center; margin-bottom: 10px; }
+        .voice-row input { font-size: 10px; padding: 9px 10px; font-family: var(--font-mono); }
+        .voice-row .rm { min-height: 42px; background: transparent; border: 1px solid var(--border); color: var(--text-mute); cursor: pointer; border-radius: var(--radius); font-size: 16px; transition: all .16s; }
+        .voice-row .rm:hover:not(:disabled) { border-color: #e5a4b0; color: var(--danger); background: var(--danger-soft); }
+        .voice-row .rm:disabled { opacity: .3; cursor: not-allowed; }
+        .voice-row-head { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1.2fr 38px; gap: 9px; font-family: var(--font-mono); font-size: 9px; color: var(--text-mute); text-transform: uppercase; letter-spacing: .07em; padding: 0 2px 9px; }
+        .btn { min-height: 43px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text); padding: 9px 17px; border-radius: var(--radius); cursor: pointer; font-size: 12px; font-weight: 600; transition: all .18s; box-shadow: 0 1px 2px rgba(28,28,32,.035); }
+        .btn:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg-hover); transform: translateY(-1px); }
+        .btn:disabled { opacity: .45; cursor: not-allowed; }
+        .btn-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 0 5px 14px var(--accent-glow); }
+        .btn-primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+        .btn-add { background: transparent; border: 1px dashed var(--border-strong); color: var(--text-dim); width: 100%; margin-top: 6px; box-shadow: none; }
+        .btn-add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+        .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .summary-item { padding: 16px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; }
+        .summary-k { font-family: var(--font-mono); font-size: 9px; color: var(--text-mute); text-transform: uppercase; letter-spacing: .07em; margin-bottom: 7px; }
+        .summary-v { font-family: var(--font-mono); color: var(--accent-strong); font-size: 12px; word-break: break-all; }
+        .summary-v.plain { font-family: var(--font-sans); color: var(--text); }
+        .actions { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 18px; padding: 16px 18px; background: rgba(253,253,252,.72); border: 1px solid var(--border); border-radius: 14px; flex-wrap: wrap; }
+        .actions .hint-text { color: var(--text-mute); font-size: 10px; }
+        .alert { display: flex; align-items: flex-start; gap: 11px; padding: 13px 15px; border-radius: 12px; margin-bottom: 16px; font-size: 12px; }
+        .alert-icon { flex-shrink: 0; font-weight: 700; }
+        .alert-body { flex: 1; }
+        .alert-danger { background: var(--danger-soft); border: 1px solid #efc8cf; color: var(--danger); }
+        .text-dim { color: var(--text-dim); }
+        @media (prefers-reduced-motion: no-preference) {
+            .setup-aside { animation: setup-in .6s var(--ease-out) both; }
+            .setup-main { animation: setup-in .6s .1s var(--ease-out) both; }
         }
-        .setup-token-box b { color: var(--accent); font-family: ui-monospace, SFMono-Regular, monospace; }
-
-        .setup-confirm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-        .setup-confirm-item { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
-        .setup-confirm-item .k { font-size: 11px; color: var(--text-mute); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
-        .setup-confirm-item .v { font-size: 13px; color: var(--text); font-family: ui-monospace, SFMono-Regular, monospace; word-break: break-all; }
-
-        .theme-toggle {
-            position: absolute; top: 20px; right: 22px;
-            width: 34px; height: 34px; border-radius: 50%;
-            background: var(--bg-elev); border: 1px solid var(--border); color: var(--text-dim);
-            cursor: pointer; font-size: 15px; line-height: 1;
-            display: flex; align-items: center; justify-content: center;
-            transition: all .15s;
+        @keyframes setup-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; transition: none !important; } }
+        @media (max-width: 960px) {
+            .setup-layout { grid-template-columns: 240px minmax(0,1fr); }
+            .setup-aside { padding: 24px 18px; }
+            .setup-intro { margin-top: 36px; }
+            .voice-row, .voice-row-head { grid-template-columns: 1fr 1fr 38px; }
+            .voice-row input:nth-child(3), .voice-row input:nth-child(4) { grid-column: span 1; }
+            .voice-row-head { display: none; }
+            .voice-row { padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elev); }
         }
-        .theme-toggle:hover { border-color: var(--accent); color: var(--accent); }
-        .login-card { position: relative; max-width: 520px; width: 100%; }
+        @media (max-width: 720px) {
+            body { padding: 10px; }
+            .setup-layout { grid-template-columns: 1fr; }
+            .setup-aside { position: relative; top: 0; height: auto; padding: 22px; border-radius: 20px; }
+            .setup-intro { margin: 28px 0 22px; }
+            .setup-intro h2 { font-size: 25px; }
+            .setup-intro p, .setup-aside-foot { display: none; }
+            .steps { flex-direction: row; align-items: center; }
+            .step { min-height: 34px; flex: 0; }
+            .step-label { display: none; }
+            .step-line { flex: 1; width: auto; height: 1px; margin: 0 7px; }
+            .setup-main { padding: 26px 2px 20px; }
+            .header { align-items: flex-start; }
+            .setup-progress { padding-top: 5px; }
+            .field-row, .summary { grid-template-columns: 1fr; }
+            .actions .hint-text { display: none; }
+            .actions > div { margin-left: auto; }
+        }
     </style>
 </head>
 <body>
     <div id="app">
-        <div class="login-screen">
-            <div class="login-card">
-                <button class="theme-toggle" :title="'切换主题(当前: '+themeLabel+'),点击循环 浅色/深色/跟随系统'" @click="cycleTheme">{{ themeIcon }}</button>
-
-                <div class="login-logo">TTS</div>
-                <h1>首次安装</h1>
-                <div class="sub">创建超级管理员账号。渠道凭证、音色在建站后到渠道管理页配置。</div>
-
-                <!-- 分步条 -->
-                <div class="setup-steps">
-                    <div class="setup-step" :class="{ active: step===1, done: step>1 }">
-                        <div class="setup-step-num">1</div>
-                        <div class="setup-step-label">安装 Token</div>
+        <main class="setup-layout">
+            <aside class="setup-aside">
+                <div class="setup-brand">
+                    <span class="setup-brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
+                    </span>
+                    <div>
+                        <div class="setup-brand-name">TTSHub</div>
+                        <div class="setup-brand-sub">INITIAL SETUP</div>
                     </div>
-                    <div class="setup-line"></div>
-                    <div class="setup-step" :class="{ active: step===2, done: step>2 }">
-                        <div class="setup-step-num">2</div>
-                        <div class="setup-step-label">创建超管</div>
+                </div>
+                <div class="setup-intro">
+                    <div class="setup-eyebrow">WELCOME / 2026</div>
+                    <h2>两步完成<br>实例初始化。</h2>
+                    <p>安装只做一件事：创建超级管理员。渠道凭证与音色在装完后到「渠道管理」添加。</p>
+                </div>
+                <div class="steps" aria-label="安装进度">
+                    <div class="step" :class="{active: step===1, done: step>1}">
+                        <div class="step-num">{{ step > 1 ? '✓' : '01' }}</div>
+                        <div class="step-label">安装令牌</div>
                     </div>
-                    <div class="setup-line"></div>
-                    <div class="setup-step" :class="{ active: step===3 }">
-                        <div class="setup-step-num">3</div>
-                        <div class="setup-step-label">完成安装</div>
+                    <div class="step-line"></div>
+                    <div class="step" :class="{active: step===2}">
+                        <div class="step-num">02</div>
+                        <div class="step-label">超级管理员</div>
+                    </div>
+                </div>
+                <div class="setup-aside-foot">VOLCANO ENGINE TTS<br>OPENAI COMPATIBLE API</div>
+            </aside>
+
+            <section class="setup-main">
+                <header class="header">
+                    <div class="header-text">
+                        <div class="eyebrow">Instance configuration</div>
+                        <h1>首次安装</h1>
+                        <div class="sub">初始化 token 来自启动日志或环境变量 <code>TTS_ADMIN_KEY</code>。</div>
+                    </div>
+                    <div class="setup-progress"><b>0{{ step }}</b> / 02</div>
+                </header>
+
+                <div v-if="errorMsg" class="alert alert-danger" role="alert">
+                    <span class="alert-icon">!</span>
+                    <div class="alert-body">{{ errorMsg }}</div>
+                </div>
+
+                <div v-show="step===1" class="card">
+                    <div class="card-head">
+                        <div>
+                            <div class="card-title">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                                安装令牌
+                            </div>
+                            <div class="card-sub">用于确认你有权初始化这台实例。</div>
+                        </div>
+                        <span class="step-badge">STEP 01</span>
+                    </div>
+                    <div class="field">
+                        <label>初始化 Token <span class="req">*</span></label>
+                        <input type="password" v-model="form.token" placeholder="启动日志中的一次性 token，或 TTS_ADMIN_KEY" autocomplete="off">
+                        <div class="hint">公网部署建议设置环境变量 <code>TTS_ADMIN_KEY</code>；否则每次启动会重新生成，以启动日志为准。</div>
                     </div>
                 </div>
 
-                <div v-if="errorMsg" class="login-err">⚠ {{ errorMsg }}</div>
-
-                <!-- 第 1 步:安装 Token -->
-                <template v-if="step === 1">
-                    <div class="setup-panel">
-                        <div class="step-title">安装 Token</div>
-                        <div class="step-sub">用于确认你有权限执行本次安装。Token 是<strong>一次性</strong>的：每次启动服务都会重新生成并打印在启动日志里，从日志中复制粘贴即可。</div>
-                        <div class="setup-token-box">
-                            启动日志形如：<br><b>[setup] 一次性安装 token: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</b><br>
-                            （公网部署请登录后在设置页配置 <code>admin_key</code>，可作紧急恢复凭证；安装 Token 本身不保存，装完即失效。）
-                        </div>
-                        <input v-model="form.token" type="password" class="login-input" placeholder="粘贴启动日志里的一次性安装 Token" autocomplete="off" autofocus @keyup.enter="next">
-                    </div>
-                </template>
-
-                <!-- 第 2 步:创建超管 -->
-                <template v-else-if="step === 2">
-                    <div class="setup-panel">
-                        <div class="step-title">创建超级管理员</div>
-                        <div class="step-sub">超管是系统的最高权限账号，可管理用户、渠道与计费。用户名可自定义（避免用默认名），初始余额为 0。</div>
-                        <input v-model="form.admin.name" class="login-input" placeholder="超管用户名（自定义，建议非默认名）" autocomplete="username" autofocus>
-                        <input v-model="form.admin.password" type="password" class="login-input" placeholder="密码（至少 8 位，非纯空白）" autocomplete="new-password" style="margin-top:10px;">
-                        <input v-model="form.admin.confirm" type="password" class="login-input" placeholder="再次输入密码" autocomplete="new-password" style="margin-top:10px;" @keyup.enter="next">
-                        <div class="hint" style="text-align:left; margin-top:8px;">创建后即拥有唯一 <b>owner</b> 权限；用户分组默认 <code>default</code>，后续可提升。</div>
-                    </div>
-                </template>
-
-                <!-- 第 3 步:确认 -->
-                <template v-else>
-                    <div class="setup-panel">
-                        <div class="step-title">确认安装</div>
-                        <div class="step-sub">确认以下信息后点击「完成安装」。提交后立即进入正常模式并跳转登录页。</div>
-                        <div class="setup-confirm-grid">
-                            <div class="setup-confirm-item">
-                                <div class="k">超管用户名</div>
-                                <div class="v">{{ form.admin.name || '(未填)' }}</div>
+                <div v-show="step===2" class="card">
+                    <div class="card-head">
+                        <div>
+                            <div class="card-title">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+                                创建超级管理员
                             </div>
-                            <div class="setup-confirm-item">
-                                <div class="k">初始权限</div>
-                                <div class="v">owner · group=default · 余额 0</div>
-                            </div>
+                            <div class="card-sub">这是实例的 owner 账号，装完用它登录 <code>/dashboard</code>。</div>
                         </div>
-                        <div class="setup-token-box" style="margin-top:12px;">
-                            💡 <b>建议</b>：安装完成后登录后台，在「设置」页配置 <code>admin_key</code>。它是紧急恢复凭证 —— 若 owner 忘记密码，只有它能救回系统。
+                        <span class="step-badge">STEP 02</span>
+                    </div>
+                    <div class="field">
+                        <label>管理员用户名 <span class="req">*</span></label>
+                        <input v-model="form.name" placeholder="admin" autocomplete="username" maxlength="32">
+                        <div class="hint">登录 <code>/dashboard</code> 使用；最多 32 个字符。</div>
+                    </div>
+                    <div class="field-row" style="margin-top:18px;">
+                        <div class="field">
+                            <label>登录密码 <span class="req">*</span></label>
+                            <input type="password" v-model="form.password" placeholder="至少 8 位" autocomplete="new-password">
+                        </div>
+                        <div class="field">
+                            <label>确认密码 <span class="req">*</span></label>
+                            <input type="password" v-model="form.password2" placeholder="再输入一次" autocomplete="new-password">
                         </div>
                     </div>
-                </template>
-
-                <!-- 底部导航 -->
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:24px;">
-                    <button class="btn" @click="prev" :disabled="step === 1 || submitting">← 上一步</button>
-                    <button v-if="step < 3" class="btn btn-primary" @click="next">下一步 →</button>
-                    <button v-else class="btn btn-primary" @click="submit" :disabled="submitting || !canSubmit">
-                        {{ submitting ? '安装中...' : '完成安装' }}
-                    </button>
+                    <div class="hint" style="margin-top:12px;">密码至少 8 位且不能全为空格。</div>
                 </div>
-            </div>
-        </div>
+
+                <div class="actions">
+                    <button class="btn" @click="prev" :disabled="step===1 || submitting">← 上一步</button>
+                    <div class="hint-text">装完后到 <code>/dashboard</code> 登录，再到「渠道」添加上游</div>
+                    <div style="display: flex; gap: 8px;">
+                        <button v-if="step < 2" class="btn btn-primary" @click="next">继续 →</button>
+                        <button v-else class="btn btn-primary" @click="submit" :disabled="submitting">{{ submitting ? '正在安装…' : '完成安装' }}</button>
+                    </div>
+                </div>
+            </section>
+        </main>
     </div>
 
     <script>
-    const { createApp, ref, computed, onMounted } = Vue;
-
-    // 明暗偏好(与 admin-shell 同一套键 ttsTheme;auto=跟随系统)
-    const applyTheme = () => {
-        const t = localStorage.getItem('ttsTheme') || 'auto';
-        const d = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
-        document.documentElement.setAttribute('data-theme', d);
-    };
-    const THEME_SEQ = ['auto', 'light', 'dark'];
-
+    const { createApp, ref } = Vue;
     createApp({
         setup() {
             const step = ref(1);
-            const form = ref({ token: '', admin: { name: '', password: '', confirm: '' } });
+            const form = ref({ token: '', name: '', password: '', password2: '' });
             const errorMsg = ref('');
             const submitting = ref(false);
-            const themePref = ref(localStorage.getItem('ttsTheme') || 'auto');
-
-            const themeLabel = computed(() => ({ auto: '跟随', light: '浅色', dark: '深色' }[themePref.value] || themePref.value));
-            const themeIcon = computed(() => ({ auto: '🌓', light: '☀️', dark: '🌙' }[themePref.value] || '🌓'));
-            const canSubmit = computed(() => form.value.admin.name && form.value.admin.password);
-
-            const cycleTheme = () => {
-                const i = THEME_SEQ.indexOf(themePref.value);
-                themePref.value = THEME_SEQ[(i + 1) % THEME_SEQ.length];
-                localStorage.setItem('ttsTheme', themePref.value);
-                applyTheme();
-            };
 
             const next = () => {
                 errorMsg.value = '';
                 if (step.value === 1) {
-                    if (!form.value.token.trim()) { errorMsg.value = '请粘贴启动日志里的一次性安装 Token'; return; }
-                } else if (step.value === 2) {
-                    const name = form.value.admin.name.trim();
-                    const pwd = form.value.admin.password;
-                    if (!name) { errorMsg.value = '请填写超管用户名'; return; }
-                    if (name.length > 64) { errorMsg.value = '用户名过长'; return; }
-                    if (!pwd || !pwd.trim() || pwd.length < 8) { errorMsg.value = '密码长度至少 8 位，且不能为纯空白'; return; }
-                    if (pwd !== form.value.admin.confirm) { errorMsg.value = '两次输入的密码不一致'; return; }
+                    if (!form.value.token.trim()) {
+                        errorMsg.value = '请填写初始化 Token';
+                        return;
+                    }
                 }
-                step.value = Math.min(3, step.value + 1);
+                step.value = Math.min(2, step.value + 1);
             };
             const prev = () => { errorMsg.value = ''; step.value = Math.max(1, step.value - 1); };
 
             const submit = async () => {
                 errorMsg.value = '';
-                if (!canSubmit.value) return;
+                const name = form.value.name.trim();
+                if (!name) { errorMsg.value = '请填写管理员用户名'; return; }
+                if (!form.value.password || form.value.password.length < 8) { errorMsg.value = '密码至少 8 位'; return; }
+                if (form.value.password !== form.value.password2) { errorMsg.value = '两次输入的密码不一致'; return; }
+
                 submitting.value = true;
                 try {
                     const r = await axios.post('/api/setup', {
-                        token: form.value.token.trim(),
-                        admin: {
-                            name: form.value.admin.name.trim(),
-                            password: form.value.admin.password,
-                        },
+                        token: form.value.token,
+                        admin: { name: name, password: form.value.password },
                     });
-                    // D7:装完跳统一登录页,用超管登录
-                    window.location.href = (r.data && r.data.redirect) || '/login';
+                    window.location.href = r.data.redirect || '/login';
                 } catch (e) {
-                    const code = e.response?.data?.error?.code;
                     const msg = e.response?.data?.error?.message || e.message;
-                    const map = {
-                        invalid_token: '安装 Token 无效或已过期，请从最新启动日志复制。',
-                        weak_password: '密码不合规：长度至少 8 位，且不能为纯空白。',
-                        user_exists: '该用户名已存在，请换一个。',
-                        invalid_name: '用户名不合法。',
-                    };
-                    errorMsg.value = (map[code] || msg || '安装失败') ;
+                    errorMsg.value = '安装失败: ' + msg;
                     submitting.value = false;
                 }
             };
 
-            // 已在正常模式(双保险;/setup 路由装完后本应已 302)则跳登录
-            onMounted(async () => {
-                applyTheme();
-                try {
-                    const r = await axios.get('/api/setup/status');
-                    if (r.data && r.data.installed === true) {
-                        window.location.href = '/login';
-                    }
-                } catch (e) { /* 接口不可用则忽略 */ }
-            });
-
-            return { step, form, errorMsg, submitting, canSubmit, themeLabel, themeIcon, cycleTheme, next, prev, submit };
+            return { step, form, errorMsg, submitting, next, prev, submit };
         },
     }).mount('#app');
     </script>
