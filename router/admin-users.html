@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TTSHub · 用户管理</title>
+    <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
+    <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (!sessionStorage.getItem('ttsAdminKey')) location.replace('/dashboard/login');
+    </script>
+</head>
+<body>
+    <div id="app">
+        <div class="app-shell">
+            <aside id="admin-sidebar"></aside>
+
+            <main class="main">
+                <header class="page-head">
+                    <div>
+                        <h1 class="page-title">用户管理</h1>
+                        <p class="page-sub">每个用户下可发多个令牌；额度按令牌计，用量按用户聚合</p>
+                    </div>
+                    <div class="page-actions">
+                        <button class="btn btn-primary" @click="openCreate">+ 新增用户</button>
+                    </div>
+                </header>
+
+                <div class="toolbar">
+                    <div class="toolbar-left">
+                        <div class="search">
+                            <span class="search-icon">⌕</span>
+                            <input v-model="search" placeholder="搜索用户名..." @input="onSearch">
+                        </div>
+                    </div>
+                    <div class="toolbar-right">
+                        <span v-if="total">共 {{ total }} 个用户</span>
+                        <span v-else-if="loaded">共 0 个用户</span>
+                    </div>
+                </div>
+
+                <div v-if="actionErr" class="alert alert-danger">
+                    <span class="alert-icon">⚠</span>
+                    <div class="alert-body">
+                        <div class="alert-title">操作失败</div>
+                        <div class="alert-desc">{{ actionErr }}</div>
+                    </div>
+                </div>
+
+                <div class="data-card card-plain">
+                    <table class="data-table responsive-cards cards-users" v-if="items.length">
+                        <thead>
+                            <tr>
+                                <th>用户</th>
+                                <th>状态</th>
+                                <th>余额</th>
+                                <th>已用额度</th>
+                                <th>令牌数</th>
+                                <th>创建时间</th>
+                                <th class="th-actions">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="u in items" :key="u.id">
+                                <td>
+                                    <div class="cell-name">{{ u.name }}</div>
+                                    <div class="cell-sub">#{{ u.id }}</div>
+                                </td>
+                                <td data-label="状态">
+                                    <span class="pill" :class="statusClass(u.status)">
+                                        <span class="pill-dot"></span>{{ statusText(u.status) }}
+                                    </span>
+                                </td>
+                                <td data-label="余额">
+                                    <span class="cell-mono" :class="balClass(u.balance)">{{ fmtBal(u.balance) }}</span>
+                                    <span v-if="balState(u.balance)" class="cell-sub">{{ balState(u.balance) }}</span>
+                                </td>
+                                <td data-label="已用额度"><span class="cell-mono">{{ u.used_quota }}</span></td>
+                                <td data-label="令牌数"><span class="cell-mono">{{ u.token_count }}</span></td>
+                                <td data-label="创建时间"><span class="text-mute">{{ fmt(u.created_at) }}</span></td>
+                                <td class="th-actions">
+                                    <div class="td-actions">
+                                        <div class="actions-desktop">
+                                            <button class="btn btn-sm" @click="view(u)">详情</button>
+                                            <button class="btn btn-sm" @click="openCharge(u)">充值</button>
+                                            <button class="btn btn-sm" @click="openEdit(u)">编辑</button>
+                                            <button class="btn btn-sm btn-danger-ghost" @click="remove(u)" v-if="u.status !== 3">删除</button>
+                                        </div>
+                                        <div class="actions-mobile">
+                                            <button class="icon-btn" title="编辑" @click="openEdit(u)">✎</button>
+                                            <div class="more-wrap">
+                                                <button class="icon-btn" title="更多操作" @click.stop="toggleMenu(u.id)">⋯</button>
+                                                <div class="more-menu" v-if="menuId === u.id" @click.stop>
+                                                    <button class="more-item" @click="closeMenu(); view(u)">详情<span>›</span></button>
+                                                    <button class="more-item" @click="closeMenu(); openCharge(u)">充值<span>＋</span></button>
+                                                    <button class="more-item danger" v-if="u.status !== 3" @click="closeMenu(); remove(u)">删除<span>⌫</span></button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div v-else-if="loaded && total === 0" class="empty">
+                        <div class="empty-icon">☷</div>
+                        <div class="empty-title">还没有用户</div>
+                        <div class="empty-desc">点击「+ 新增用户」创建第一个用户，再为其发放调用令牌<br>令牌额度独立计算，用量按用户聚合统计</div>
+                        <button class="btn btn-primary" @click="openCreate">+ 新增用户</button>
+                    </div>
+
+                    <div v-else-if="loaded" class="empty">
+                        <div class="empty-icon">⌕</div>
+                        <div class="empty-title">没有匹配的用户</div>
+                        <div class="empty-desc">尝试调整搜索词</div>
+                        <button class="btn" @click="search=''; loadUsers()">清除搜索</button>
+                    </div>
+                </div>
+
+                <!-- 分页 -->
+                <div class="pager" v-if="total > limit">
+                    <button class="btn btn-sm" :disabled="offset <= 0" @click="goPage(offset - limit)">← 上一页</button>
+                    <span class="pager-info">第 {{ offset + 1 }}-{{ Math.min(offset + limit, total) }} / 共 {{ total }} 条</span>
+                    <button class="btn btn-sm" :disabled="offset + limit >= total" @click="goPage(offset + limit)">下一页 →</button>
+                </div>
+            </main>
+        </div>
+
+        <!-- Create/Edit modal -->
+        <teleport to="body">
+            <transition name="modal">
+                <div v-if="showModal" class="modal-backdrop" @click.self="closeModal">
+                    <div class="modal" @click.stop>
+                        <div class="modal-head">
+                            <h2>{{ editing ? '编辑用户' : '新增用户' }}</h2>
+                            <button class="btn-icon" @click="closeModal" title="关闭" style="flex: 0; padding: 4px 10px;">×</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="field">
+                                <label>用户名 <span class="req">*</span></label>
+                                <input v-model="form.name" placeholder="如 alice / team-billing" :disabled="editing">
+                                <div v-if="editing" class="hint">改名后需保持唯一；与其它用户重名会失败</div>
+                            </div>
+                            <div class="field">
+                                <label>状态</label>
+                                <select v-model.number="form.status">
+                                    <option :value="1">启用</option>
+                                    <option :value="2">停用</option>
+                                </select>
+                                <div class="hint">停用后该用户所有令牌将拒绝调用（403 user_disabled）</div>
+                            </div>
+
+                            <!-- 仅新建时:可选的初始密码 / 初始余额 / 管理员(D16/D26;后端字段全可选指针) -->
+                            <template v-if="!editing">
+                                <div class="divider"></div>
+                                <div class="field">
+                                    <label>初始密码（可选）</label>
+                                    <input type="password" v-model="form.password" placeholder="留空则走「首次设密」流程" autocomplete="new-password">
+                                    <div class="hint">填入后用户可直接用该密码登录；留空则登录时需先设置密码（同 default 用户）。</div>
+                                </div>
+                                <div class="field">
+                                    <label>初始余额（可选）</label>
+                                    <input type="number" step="1" min="0" v-model.number="form.balance" placeholder="默认 0，可留空">
+                                    <div class="hint">正数会写入余额流水 <code>type=grant, source=admin_create</code>（D33）；留空默认为 0。</div>
+                                </div>
+                                <div class="field">
+                                    <label class="check">
+                                        <input type="checkbox" v-model="form.is_admin">
+                                        <span>设为管理员（可访问 /dashboard）</span>
+                                    </label>
+                                    <div class="hint">最后一个启用的管理员无法被降级/禁用（409 <code>last_admin</code>）。</div>
+                                </div>
+                            </template>
+
+                            <div v-if="modalErr" class="alert alert-danger" style="margin-top: 14px;">
+                                <span class="alert-icon">⚠</span>
+                                <div class="alert-body">
+                                    <div class="alert-title">提交失败</div>
+                                    <div class="alert-desc">{{ modalErr }}</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-foot">
+                            <button class="btn" @click="closeModal">取消</button>
+                            <button class="btn btn-primary" @click="submit" :disabled="submitting">{{ submitting ? '提交中...' : editing ? '保存' : '创建' }}</button>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+        </teleport>
+
+        <!-- 充值 / 扣减 modal(POST /api/admin/users/{id}/charge) -->
+        <teleport to="body">
+            <transition name="modal">
+                <div v-if="showChargeModal" class="modal-backdrop" @click.self="closeChargeModal">
+                    <div class="modal" @click.stop>
+                        <div class="modal-head">
+                            <h2>调整余额</h2>
+                            <button class="btn-icon" @click="closeChargeModal" title="关闭" style="flex: 0; padding: 4px 10px;">×</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="field">
+                                <label>用户</label>
+                                <div class="input-static">{{ chargeTarget.name }} (#{{ chargeTarget.id }}) · 当前余额 {{ fmtBal(chargeTarget.balance) }}</div>
+                            </div>
+                            <div class="field">
+                                <label>变动额度 delta <span class="req">*</span></label>
+                                <input v-model.number="chargeForm.delta" type="number" step="1" placeholder="正数=充值，负数=扣减，如 100000">
+                                <div class="hint">
+                                    正数 → 记 <code>charge</code>；负数 → 记 <code>manual_adjust</code>，且不能把余额扣成负数（后端返 400 insufficient_balance）。
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label>备注 remark</label>
+                                <input v-model="chargeForm.remark" placeholder="如 存量用户补偿 / 工单 123">
+                                <div class="hint">会写进用户的余额流水（门户可见），便于对账</div>
+                            </div>
+                            <div v-if="chargeErr" class="alert alert-danger" style="margin-top: 14px;">
+                                <span class="alert-icon">⚠</span>
+                                <div class="alert-body">
+                                    <div class="alert-title">充值失败</div>
+                                    <div class="alert-desc">{{ chargeErr }}</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-foot">
+                            <button class="btn" @click="closeChargeModal">取消</button>
+                            <button class="btn btn-primary" @click="submitCharge" :disabled="chargeSubmitting">
+                                {{ chargeSubmitting ? '提交中...' : '确认调整' }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+        </teleport>
+    </div>
+
+    <script src="/dashboard/admin-shell.js"></script>
+    <script>
+    const { createApp, ref, computed, onMounted } = Vue;
+    const { http, getKey, toast, mountShell, formatStart } = window.admin;
+    const LIMIT = 20;
+
+    createApp({
+        setup() {
+            const overview = ref({});
+            const items = ref([]);
+            const total = ref(0);
+            const offset = ref(0);
+            const limit = LIMIT;
+            const loaded = ref(false);
+            const actionErr = ref('');
+            const search = ref('');
+            const menuId = ref(null);
+            const toggleMenu = (id) => { menuId.value = menuId.value === id ? null : id; };
+            const closeMenu = () => { menuId.value = null; };
+
+            const statusText = (s) => s === 1 ? '启用' : s === 2 ? '停用' : s === 3 ? '已删除' : '未知';
+            const statusClass = (s) => s === 1 ? 'pill-success' : s === 2 ? 'pill-warning' : 'pill-mute';
+            const fmt = (v) => formatStart(v);
+            // STAGE4:余额展示(X24:`<0` = 欠费停服)
+            const fmtBal = (b) => (b === null || b === undefined) ? '—' : Number(b).toLocaleString('zh-CN');
+            const balClass = (b) => (typeof b === 'number' && b < 0) ? 'text-danger' : '';
+            const balState = (b) => (typeof b !== 'number') ? '' : (b < 0 ? '已欠费 · API 已暂停' : (b === 0 ? '余额不足' : ''));
+
+            let searchTimer = null;
+            const onSearch = () => {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => { offset.value = 0; loadUsers(); }, 350);
+            };
+
+            const loadUsers = async () => {
+                try {
+                    const r = await http.get('/admin/users', { params: { limit, offset: offset.value, search: search.value.trim() } });
+                    items.value = r.data.items || [];
+                    total.value = r.data.total || 0;
+                } catch (e) {
+                    actionErr.value = '加载用户失败: ' + (e.response?.data?.error?.message || e.message);
+                } finally { loaded.value = true; }
+            };
+            const goPage = (o) => { offset.value = Math.max(0, o); loadUsers(); };
+            const reloadAll = () => { loadOverview(); loadUsers(); };
+
+            const loadOverview = async () => {
+                try { overview.value = (await http.get('/admin/overview')).data; }
+                catch (e) { /* 概览非关键 */ }
+            };
+
+            // ---- Create/Edit modal ----
+            const showModal = ref(false);
+            const editing = ref(false);
+            const editingId = ref(0);
+            const submitting = ref(false);
+            const modalErr = ref('');
+            const form = ref({ name: '', status: 1, password: '', balance: null, is_admin: false });
+            const openCreate = () => {
+                editing.value = false; editingId.value = 0;
+                form.value = { name: '', status: 1, password: '', balance: null, is_admin: false };
+                modalErr.value = ''; showModal.value = true;
+            };
+            const openEdit = (u) => {
+                editing.value = true; editingId.value = u.id;
+                form.value = { name: u.name, status: u.status === 3 ? 1 : u.status, password: '', balance: null, is_admin: false };
+                modalErr.value = ''; showModal.value = true;
+            };
+            const closeModal = () => { showModal.value = false; };
+
+            const submit = async () => {
+                modalErr.value = '';
+                if (!form.value.name.trim()) { modalErr.value = '请填写用户名'; return; }
+                submitting.value = true;
+                try {
+                    if (editing.value) {
+                        const patch = {};
+                        if (form.value.name.trim() !== '') patch.name = form.value.name.trim();
+                        if (form.value.status) patch.status = form.value.status;
+                        await http.patch(`/admin/users/${editingId.value}`, patch);
+                        toast('ok', '用户已更新');
+                    } else {
+                        const body = { name: form.value.name.trim(), status: form.value.status };
+                        // 只有填写/勾选才传字段:留空密码=走首次设密,balance 留空=默认 0,不勾 is_admin=普通用户(D16/D26 可选指针)
+                        if (form.value.password && form.value.password.trim()) body.password = form.value.password.trim();
+                        if (form.value.balance !== null && form.value.balance !== '' && !Number.isNaN(Number(form.value.balance))) {
+                            body.balance = Number(form.value.balance);
+                        }
+                        if (form.value.is_admin) body.is_admin = true;
+                        await http.post('/admin/users', body);
+                        toast('ok', '用户已创建');
+                    }
+                    showModal.value = false;
+                    await loadUsers();
+                } catch (e) {
+                    modalErr.value = e.response?.data?.error?.message || e.message;
+                } finally { submitting.value = false; }
+            };
+
+            // ---- 跳详情 ----
+            const view = (u) => { location.href = `/dashboard/user?id=${u.id}`; };
+
+            // ---- 删除(软删) ----
+            const remove = async (u) => {
+                if (!confirm(`确定删除用户 "${u.name}" 吗？\n删除后其调用日志与用量流水仍保留（仅标记删除，不可再登录/调用）。`)) return;
+                try {
+                    await http.delete(`/admin/users/${u.id}`);
+                    toast('ok', '用户已删除');
+                    await loadUsers();
+                } catch (e) {
+                    const msg = e.response?.data?.error?.message || e.message;
+                    actionErr.value = '删除失败: ' + msg;
+                    toast('err', msg);
+                }
+            };
+
+            // ---- 充值 / 扣减(POST /api/admin/users/{id}/charge)----
+            const showChargeModal = ref(false);
+            const chargeTarget = ref({ id: 0, name: '', balance: 0 });
+            const chargeForm = ref({ delta: null, remark: '' });
+            const chargeErr = ref('');
+            const chargeSubmitting = ref(false);
+
+            const openCharge = (u) => {
+                chargeTarget.value = { id: u.id, name: u.name, balance: u.balance };
+                chargeForm.value = { delta: null, remark: '' };
+                chargeErr.value = '';
+                showChargeModal.value = true;
+            };
+            const closeChargeModal = () => { showChargeModal.value = false; };
+
+            const submitCharge = async () => {
+                chargeErr.value = '';
+                const delta = Number(chargeForm.value.delta);
+                if (!chargeForm.value.delta && chargeForm.value.delta !== 0) { chargeErr.value = '请填写变动额度 delta'; return; }
+                if (!Number.isFinite(delta) || delta === 0) { chargeErr.value = 'delta 必须是非 0 的整数（0 会被后端判为 no_fields）'; return; }
+                if (!Number.isInteger(delta)) { chargeErr.value = 'delta 必须是整数'; return; }
+                chargeSubmitting.value = true;
+                try {
+                    const body = { delta };
+                    if (chargeForm.value.remark.trim()) body.remark = chargeForm.value.remark.trim();
+                    const r = await http.post(`/admin/users/${chargeTarget.value.id}/charge`, body);
+                    toast('ok', `余额已更新为 ${fmtBal(r.data.balance)}`);
+                    showChargeModal.value = false;
+                    await loadUsers();
+                } catch (e) {
+                    const code = e.response?.data?.error?.code;
+                    const msg = e.response?.data?.error?.message || e.message;
+                    chargeErr.value = code === 'insufficient_balance'
+                        ? '扣减后会变成负余额，后端拒绝（insufficient_balance）。欠费只能由实际调用结算补扣产生，不能手工扣出。'
+                        : code === 'not_found' ? '用户不存在' : msg;
+                } finally { chargeSubmitting.value = false; }
+            };
+
+            onMounted(() => {
+                if (!getKey()) { location.href = '/dashboard/login'; return; }
+                document.addEventListener('click', closeMenu);
+                mountShell({
+                    activeNav: 'users',
+                    overview: overview.value,
+                    userCount: total.value,
+                    onReload: reloadAll,
+                });
+                reloadAll();
+            });
+
+            return {
+                overview, items, total, offset, limit, loaded, actionErr, search,
+                menuId, toggleMenu, closeMenu,
+                statusText, statusClass, fmt, fmtBal, balClass, balState, onSearch, goPage, loadUsers,
+                showModal, editing, form, submitting, modalErr,
+                openCreate, openEdit, closeModal, submit, view, remove, reloadAll,
+                showChargeModal, chargeTarget, chargeForm, chargeErr, chargeSubmitting,
+                openCharge, closeChargeModal, submitCharge,
+            };
+        },
+    }).mount('#app');
+    </script>
+</body>
+</html>

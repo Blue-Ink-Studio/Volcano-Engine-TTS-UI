@@ -36,7 +36,10 @@ type SettingsResponse struct {
 	ModelType         int    `json:"model_type"`
 	ExplicitLanguage  string `json:"explicit_language"`
 	EnableSubtitle    bool   `json:"enable_subtitle"`
-	UpdatedAt         string `json:"updated_at"` // RFC3339,来自 settings.installed_at(沿用)
+	// STAGE4(§8.3 / X3):注册开关与注册赠送额度,复用 settings 表,不新建表。
+	AllowRegister bool   `json:"allow_register"`
+	InitBalance   int    `json:"init_balance"`
+	UpdatedAt     string `json:"updated_at"` // RFC3339,来自 settings.installed_at(沿用)
 }
 
 // SettingsGetHandler GET /api/settings
@@ -84,6 +87,13 @@ func SettingsGetHandler(w http.ResponseWriter, r *http.Request) {
 	if v, _ := s.SettingsGetBool("enable_subtitle", false); v {
 		resp.EnableSubtitle = true
 	}
+	// STAGE4:注册开关默认 false(安全默认,§19.1);init_balance 只对自助注册生效(D16)
+	if v, _ := s.SettingsGetBool(SettingAllowRegister, false); v {
+		resp.AllowRegister = true
+	}
+	if v, _ := s.SettingsGetInt(SettingInitBalance, 0); v > 0 {
+		resp.InitBalance = v
+	}
 	if ts := all["installed_at"]; ts != "" {
 		resp.UpdatedAt = ts
 	}
@@ -103,6 +113,9 @@ type SettingsUpdateRequest struct {
 	ModelType         *int    `json:"model_type,omitempty"`
 	ExplicitLanguage  *string `json:"explicit_language,omitempty"`
 	EnableSubtitle    *bool   `json:"enable_subtitle,omitempty"`
+	// STAGE4(§8.3):注册开关 + 注册赠送额度(仅自助注册生效,D16)
+	AllowRegister *bool `json:"allow_register,omitempty"`
+	InitBalance   *int  `json:"init_balance,omitempty"`
 }
 
 // SettingsUpdateHandler PUT /api/settings
@@ -136,20 +149,16 @@ func SettingsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		updates["default_resource_id"] = v
 	}
+	// STAGE6:default_speaker 已废弃(A2) —— **静默忽略 + WARN**,不返回 400。
+	//
+	// 语义从"全局默认音色"变成"渠道级 channels.default_voice":
+	// 同名音色可以属于不同渠道,一个全局 key 根本无法定位到唯一的行。
+	//
+	// 为什么忽略而不是报错:旧版管理页/脚本可能还在提交这个字段,直接 400 会让
+	// 一次无关的保存整体失败;而它本身无害,忽略掉即可。
 	if body.DefaultSpeaker != nil {
-		v := strings.TrimSpace(*body.DefaultSpeaker)
-		if v == "" {
-			middleware.SendJSONError(w, http.StatusBadRequest, "default_speaker cannot be empty", "invalid_request_error", "missing_field")
-			return
-		}
-		// 校验音色在库中(避免 default_speaker 引用不存在的 voice)
-		if _, err := s.VoiceGetByName(v); err != nil {
-			middleware.SendJSONError(w, http.StatusBadRequest,
-				fmt.Sprintf("default_speaker %q not found in voices table", v),
-				"invalid_request_error", "default_speaker_missing")
-			return
-		}
-		updates["default_speaker"] = v
+		log.Printf("[settings] WARN: 忽略已废弃字段 default_speaker=%q"+
+			"(STAGE6 起改为渠道级 default_voice,请在渠道管理页设置)", strings.TrimSpace(*body.DefaultSpeaker))
 	}
 	if body.DefaultFormat != nil {
 		v := strings.TrimSpace(*body.DefaultFormat)
@@ -181,6 +190,19 @@ func SettingsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.EnableSubtitle != nil {
 		updates["enable_subtitle"] = boolToStr(*body.EnableSubtitle)
+	}
+	// STAGE4(§8.3):allow_register / init_balance。init_balance 不允许为负,
+	// 否则注册赠送会变成"建号即欠费"(X24 的停服判定会被立刻触发)。
+	if body.AllowRegister != nil {
+		updates[SettingAllowRegister] = boolToStr(*body.AllowRegister)
+	}
+	if body.InitBalance != nil {
+		if *body.InitBalance < 0 {
+			middleware.SendJSONError(w, http.StatusBadRequest,
+				"init_balance must be >= 0", "invalid_request_error", "invalid_value")
+			return
+		}
+		updates[SettingInitBalance] = strconv.Itoa(*body.InitBalance)
 	}
 
 	if len(updates) == 0 {
@@ -336,13 +358,23 @@ func SettingsAdminKeyHandler(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(body.AdminKey)
 
 	if key == "" {
-		// 清除独立管理凭证 → 回退 auth_key。回退后若 auth_key 也为空,
-		// 管理接口将全部 401(RequireAdmin 不再空凭证放行),这里必须挡住。
-		authKey, _, _ := s.SettingsGet("auth_key")
-		if authKey == "" {
+		// 清除独立管理凭证。STAGE5(定案 A4)把前置判断换掉了:
+		//
+		//   旧判断:"auth_key 为空则拒绝" —— auth_key 已退役,这条会让用户**永远清不掉**
+		//           admin_key,是个说不通的拒绝;
+		//   新判断:"系统里必须还有一个**可用的 owner 账号**"。管理入口以账号为主,
+		//           admin_key 只是运维后门;真正会锁死的是"没有能登录的 owner"。
+		ownerOK, err := s.HasUsableOwner()
+		if err != nil {
+			log.Printf("[settings] admin-key clear: check usable owner: %v", err)
+			middleware.SendJSONError(w, http.StatusInternalServerError,
+				"check owner failed", "server_error", "db_read_failed")
+			return
+		}
+		if !ownerOK {
 			middleware.SendJSONError(w, http.StatusBadRequest,
-				"admin_key cannot be cleared while auth_key is empty (would lock out admin access)",
-				"invalid_request_error", "missing_field")
+				"admin_key cannot be cleared while no usable owner account exists (would lock out admin access)",
+				"invalid_request_error", "no_usable_owner")
 			return
 		}
 		if err := s.SettingsDelete("admin_key"); err != nil {
@@ -350,10 +382,10 @@ func SettingsAdminKeyHandler(w http.ResponseWriter, r *http.Request) {
 			middleware.SendJSONError(w, http.StatusInternalServerError, "clear admin_key failed", "server_error", "db_write_failed")
 			return
 		}
-		setting.SetAdminKeys([]string{authKey}, "auth_key")
-		log.Printf("[settings] admin_key cleared; admin auth falls back to auth_key")
+		setting.SetAdminKeys(nil, "none")
+		log.Printf("[settings] admin_key cleared; 管理鉴权现在完全依赖 owner 账号的 JWT")
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "admin_key_set": false, "admin_key_source": "auth_key"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "admin_key_set": false, "admin_key_source": "none"})
 		return
 	}
 

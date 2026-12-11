@@ -3,35 +3,89 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>管理后台 · 登录</title>
+    <meta name="theme-color" content="#191a1f">
+    <title>TTSHub · 登录</title>
     <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
 </head>
 <body>
     <div id="app">
-        <div class="login-screen">
-            <div class="login-card">
-                <div class="login-logo">TTS</div>
-                <h1>管理后台</h1>
-                <div class="sub">输入 OPENAI_TTS_API_KEY 登录</div>
-                <input v-model="keyInput" type="password" placeholder="API Key" @keyup.enter="onLogin" autofocus class="login-input">
-                <button class="btn btn-primary btn-lg" @click="onLogin" :disabled="!keyInput" style="width: 100%;">登 录</button>
-                <div v-if="loginErr" class="login-err">⚠ {{ loginErr }}</div>
-            </div>
-        </div>
+        <main class="login-screen">
+            <section class="login-showcase" aria-label="TTSHub 产品介绍">
+                <div class="login-brand">
+                    <span class="login-brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
+                    </span>
+                    <div>
+                        <div class="login-brand-name">TTSHub</div>
+                        <div class="login-brand-sub">TEXT TO SPEECH CONSOLE</div>
+                    </div>
+                </div>
+
+                <div class="login-story">
+                    <div class="login-eyebrow">VOICE INFRASTRUCTURE / 01</div>
+                    <h2>让每一段文字，<br><span>都有自己的声音。</span></h2>
+                    <p>在一个清晰、安静的工作台里管理音色、上游凭证与服务状态。兼容 OpenAI 语音接口，为应用提供稳定的中文语音能力。</p>
+                    <div class="login-wave" aria-hidden="true">
+                        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                    </div>
+                </div>
+
+                <div class="login-foot">OpenAI compatible · Volcano Engine TTS</div>
+            </section>
+
+            <section class="login-panel" aria-label="登录表单">
+                <div class="login-card">
+                    <div class="login-index">SECURE ACCESS — 01</div>
+                    <h1>欢迎回来</h1>
+                    <p class="sub">使用管理账号登录，进入你的语音工作区。</p>
+
+                    <form @submit.prevent="onLogin">
+                    <div class="login-label">
+                        <label for="login-name">账号</label>
+                    </div>
+                    <input id="login-name" v-model="nameInput" type="text" placeholder="管理员用户名" autofocus class="login-input" aria-label="账号" autocomplete="username">
+
+                    <div class="login-label">
+                        <label for="login-password">密码</label>
+                    </div>
+                    <input id="login-password" v-model="pwdInput" type="password" placeholder="登录密码" class="login-input" aria-label="密码" autocomplete="current-password">
+                    <button type="submit" class="btn btn-primary btn-lg" :disabled="!canSubmit" style="width: 100%;">
+                        {{ loading ? '正在验证…' : '进入控制台' }}
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    </button>
+                    </form>
+                    <div v-if="loginErr" class="login-err" role="alert">⚠ {{ loginErr }}</div>
+
+                    <div class="login-help">
+                        登录凭证仅保存在当前标签页会话中。<br>
+                        首次部署？请先完成 <a href="/setup">安装引导 →</a>
+                    </div>
+                </div>
+            </section>
+        </main>
     </div>
 
     <script src="/dashboard/admin-shell.js"></script>
     <script>
-    const { createApp, ref } = Vue;
-    const { http, setKey, clearKey, getKey } = window.admin;
+    const { createApp, ref, computed } = Vue;
+    const { http, login, getKey, clearKey } = window.admin;
     createApp({
         setup() {
-            const keyInput = ref('');
+            const nameInput = ref('');
+            const pwdInput = ref('');
             const loginErr = ref('');
+            const loading = ref(false);
+            const canSubmit = computed(() => nameInput.value.trim() !== '' && pwdInput.value !== '' && !loading.value);
 
-            // 已登录则直接跳 dashboard
+            // ?expired=1：会话失效被动跳回时给出明确说明，并把参数从地址栏抹掉
+            if (new URLSearchParams(location.search).get('expired')) {
+                loginErr.value = '登录状态已过期，请重新登录。';
+                history.replaceState(null, '', location.pathname);
+            }
+
+            // 已有可用会话则直接跳 dashboard
             if (getKey()) {
                 http.get('/admin/overview').then(() => {
                     location.href = '/dashboard';
@@ -39,16 +93,28 @@
             }
 
             const onLogin = async () => {
+                if (!canSubmit.value) return;
                 loginErr.value = '';
+                loading.value = true;
                 try {
-                    await window.admin.login(keyInput.value);
+                    const r = await login(nameInput.value.trim(), pwdInput.value);
+                    if (r && r.need_setup_password) {
+                        loginErr.value = '该账号尚未设置密码，请先在服务器本机完成设密后再登录。';
+                        return;
+                    }
                     location.href = '/dashboard';
                 } catch (e) {
-                    loginErr.value = '鉴权失败: ' + (e.response?.data?.error?.message || e.message);
+                    const st = e.response?.status;
+                    loginErr.value = st === 401 ? '账号或密码不正确。'
+                        : st === 403 ? '该账号已被禁用，请联系管理员。'
+                        : st === 429 ? '尝试次数过多，请稍后再试。'
+                        : '登录失败: ' + (e.response?.data?.error?.message || e.message);
+                } finally {
+                    loading.value = false;
                 }
             };
 
-            return { keyInput, loginErr, onLogin };
+            return { nameInput, pwdInput, loginErr, loading, canSubmit, onLogin };
         },
     }).mount('#app');
     </script>
