@@ -79,16 +79,30 @@
             const loading = ref(false);
             const canSubmit = computed(() => nameInput.value.trim() !== '' && pwdInput.value !== '' && !loading.value);
 
-            // ?expired=1：会话失效被动跳回时给出明确说明，并把参数从地址栏抹掉
-            if (new URLSearchParams(location.search).get('expired')) {
+            // ?next=：登录后的回跳目标。只接受站内相对路径，凡是以 // 或带协议的一律丢弃，
+            // 避免被构造开放重定向（?next=//evil.com）。
+            const params = new URLSearchParams(location.search);
+            const safeNext = (() => {
+                const p = (params.get('next') || '').trim();
+                if (!p.startsWith('/') || p.startsWith('//') || p.startsWith('/\\')) return '';
+                if (/^\/[a-z][a-z0-9+.-]*:/i.test(p)) return '';
+                return p;
+            })();
+            const afterLogin = safeNext || '/dashboard';
+
+            // ?expired=1：会话失效被动跳回时给出明确说明，并把过期标记从地址栏抹掉
+            // （只删 expired，保留 next，否则回跳目标会丢）
+            if (params.get('expired')) {
                 loginErr.value = '登录状态已过期，请重新登录。';
-                history.replaceState(null, '', location.pathname);
+                params.delete('expired');
+                const q = params.toString();
+                history.replaceState(null, '', location.pathname + (q ? '?' + q : ''));
             }
 
-            // 已有可用会话则直接跳 dashboard
+            // 已有可用会话则直接去目标页（不再一律回 /dashboard）
             if (getKey()) {
                 http.get('/admin/overview').then(() => {
-                    location.href = '/dashboard';
+                    location.replace(afterLogin);
                 }).catch(() => { clearKey(); });
             }
 
@@ -102,7 +116,7 @@
                         loginErr.value = '该账号尚未设置密码，请先在服务器本机完成设密后再登录。';
                         return;
                     }
-                    location.href = '/dashboard';
+                    location.replace(afterLogin);
                 } catch (e) {
                     const st = e.response?.status;
                     const err = e.response?.data?.error;   // 非 JSON(如代理返回 HTML)时为 undefined

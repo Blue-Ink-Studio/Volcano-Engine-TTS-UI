@@ -39,7 +39,9 @@
             const onPortalOrRegister = p.startsWith('/portal') || p.startsWith('/register');
             const onSetupPage = p.startsWith('/setup');
             if (!onLoginPage && !onPortalOrRegister && !onSetupPage) {
-                location.href = '/dashboard/login?expired=1';
+                // 带上来源路径,登录后由登录页回跳,不再一律落到 /dashboard
+                const back = location.pathname + location.search;
+                location.href = '/dashboard/login?expired=1&next=' + encodeURIComponent(back);
             }
         }
         return Promise.reject(err);
@@ -202,7 +204,9 @@
             </a>
         </div>
     </nav>
-    <a class="nav-item portal-link" href="/portal" target="_blank" rel="noopener">
+    <!-- 同标签页跳转:凭证存在 sessionStorage,按标签页隔离,
+         用 target="_blank" 开新标签会拿不到凭证,表现为"已登录还要再登一次" -->
+    <a class="nav-item portal-link" href="/portal">
         <span class="nav-icon">${icon('portal')}</span><span>自助门户</span>
     </a>
     <div class="sidebar-foot">

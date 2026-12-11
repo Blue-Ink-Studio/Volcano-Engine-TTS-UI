@@ -793,10 +793,11 @@
                 if (cred && isAdminKey(cred)) {
                     // 门户接口只认 JWT(§6 #14):admin_key 直连会全部 401,直接引导走账号密码登录
                     toast('warn', '用户门户需要账号密码登录，正在跳转登录页');
-                    setTimeout(() => { location.href = '/login'; }, 1200);
+                    setTimeout(() => { location.href = '/login?next=%2Fportal'; }, 1200);
                     return;
                 }
-                if (!cred) { location.href = '/login'; return; }
+                // 无凭证 → 登录后回到门户,而不是默认落到后台看板
+                if (!cred) { location.href = '/login?next=%2Fportal'; return; }
                 boot();
                 // 进行中(status=0)的流水会自动结算,轻量轮询刷新
                 pollTimer = setInterval(() => {
