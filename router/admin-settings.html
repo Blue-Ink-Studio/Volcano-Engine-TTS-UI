@@ -108,12 +108,16 @@
                                 <input v-model="settingsForm.default_resource_id" placeholder="seed-icl-2.0">
                             </div>
                             <div class="field">
-                                <label>默认音色 (name)</label>
-                                <select v-model="settingsForm.default_speaker">
-                                    <option value="">— 选择音色 —</option>
-                                    <option v-for="v in voices" :key="v.name" :value="v.name">{{ v.name }}</option>
-                                </select>
-                                <div class="hint">选项来自当前音色库</div>
+                                <label>默认音色</label>
+                                <div class="hint" style="margin-top:0;">
+                                    已改为<strong>渠道级</strong>设置 —— 请到
+                                    <a href="/dashboard/channels">渠道管理</a>
+                                    为每个渠道单独配置默认音色。
+                                </div>
+                                <div class="hint">
+                                    STAGE6 起音色归属渠道,全局"默认音色"已废弃:
+                                    同名音色可以属于不同渠道,一个全局值无法定位到唯一的行。
+                                </div>
                             </div>
                             <div class="field">
                                 <label>默认输出格式</label>
@@ -193,11 +197,12 @@
     createApp({
         setup() {
             const overview = ref({});
-            const voices = ref([]);
             const settings = ref({});
             const settingsLoaded = ref(false); // 设置读到后才允许渲染依赖配置值的提示，避免刷新时闪一下
             const settingsError = ref('');      // 读取失败时给中性提示，不能静默假装一切正常
-            const settingsForm = ref({ default_resource_id: '', default_speaker: '', default_format: 'mp3', sample_rate: 24000, model: '' });
+            // STAGE6:default_speaker 已废弃(全局默认音色 → 渠道级 default_voice),
+            // 表单里不再包含该字段,也不再提交它。
+            const settingsForm = ref({ default_resource_id: '', default_format: 'mp3', sample_rate: 24000, model: '' });
             const apiKeyInput = ref('');
             const adminKeyInput = ref('');
 
@@ -228,7 +233,6 @@
                 setCorsConfigured(!!r.data.cors_configured);
                 settingsForm.value = {
                     default_resource_id: r.data.default_resource_id || '',
-                    default_speaker: r.data.default_speaker || '',
                     default_format: r.data.default_format || 'mp3',
                     sample_rate: r.data.sample_rate || 24000,
                     model: r.data.model || '',
@@ -238,14 +242,12 @@
                     origins: r.data.cors_origins || '',
                 };
             };
-            const loadVoices = async () => {
-                const r = await http.get('/voices');
-                voices.value = r.data.voices || [];
-            };
+            // 注:STAGE6 起本页不再需要音色列表(默认音色已移到渠道级),
+            // 原来这里有一次 GET /voices 的加载,已随默认音色下拉一并移除。
             const loadOverview = async () => {
                 overview.value = (await http.get('/admin/overview')).data;
             };
-            const reloadAll = () => { loadSettings(); loadVoices(); loadOverview(); };
+            const reloadAll = () => { loadSettings(); loadOverview(); };
 
             const saveCors = async () => {
                 savingCors.value = true;
@@ -260,9 +262,10 @@
             const saveSettings = async () => {
                 savingSettings.value = true;
                 try {
+                    // STAGE6:default_speaker 已废弃(改为渠道级 default_voice),
+                    // 这里不再提交 —— 后端对它的处理是"静默忽略 + WARN"。
                     await http.put('/settings', {
                         default_resource_id: settingsForm.value.default_resource_id,
-                        default_speaker: settingsForm.value.default_speaker,
                         default_format: settingsForm.value.default_format,
                         sample_rate: settingsForm.value.sample_rate,
                         model: settingsForm.value.model,
@@ -309,7 +312,7 @@
             });
 
             return {
-                overview, voices, settings, settingsLoaded, settingsError, settingsForm, apiKeyInput, adminKeyInput,
+                overview, settings, settingsLoaded, settingsError, settingsForm, apiKeyInput, adminKeyInput,
                 savingSettings, savingCors,
                 corsForm, corsCurrentLabel, saveCors,
                 saveSettings, saveApiKey, saveAdminKey, resetSettingsForm,

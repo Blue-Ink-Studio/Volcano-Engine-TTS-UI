@@ -66,7 +66,14 @@
                         <tbody>
                             <tr v-for="u in items" :key="u.id">
                                 <td>
-                                    <div class="cell-name">{{ u.name }}</div>
+                                    <div class="cell-name">
+                                        {{ u.name }}
+                                        <span v-if="u.role && u.role !== 'user'" class="pill pill-accent"
+                                              style="margin-left:6px;"
+                                              :title="u.role === 'owner' ? '超级管理员（唯一）' : '管理员'">
+                                            <span class="pill-dot"></span>{{ u.role === 'owner' ? '超管' : '管理员' }}
+                                        </span>
+                                    </div>
                                     <div class="cell-sub">#{{ u.id }}</div>
                                 </td>
                                 <td data-label="状态">
@@ -168,11 +175,19 @@
                                     <div class="hint">正数会写入余额流水 <code>type=grant, source=admin_create</code>（D33）；留空默认为 0。</div>
                                 </div>
                                 <div class="field">
-                                    <label class="check">
-                                        <input type="checkbox" v-model="form.is_admin">
-                                        <span>设为管理员（可访问 /dashboard）</span>
-                                    </label>
-                                    <div class="hint">最后一个启用的管理员无法被降级/禁用（409 <code>last_admin</code>）。</div>
+                                    <label>角色</label>
+                                    <select v-model="form.role">
+                                        <option value="user">普通用户（仅门户）</option>
+                                        <option value="admin">管理员（可访问 /dashboard）</option>
+                                        <option v-if="editing" value="owner">超级管理员（owner，唯一）</option>
+                                    </select>
+                                    <div class="hint">
+                                        STAGE5 起角色是权限唯一真源。系统必须保留恰好一个 <code>owner</code>；
+                                        把某人设为 owner 会<b>把原 owner 降为 admin</b>（隐式转让）。
+                                    </div>
+                                    <div class="hint">
+                                        新建时不可直接创建 owner（只能有一个，且必须经由现有 owner 转让）。
+                                    </div>
                                 </div>
                             </template>
 
@@ -296,15 +311,30 @@
             const editingId = ref(0);
             const submitting = ref(false);
             const modalErr = ref('');
-            const form = ref({ name: '', status: 1, password: '', balance: null, is_admin: false });
+            // STAGE5:role 是权限唯一真源(is_admin 已冻结,仅作为派生值出现在响应里)。
+            // 新建默认 user;编辑时从 u.role 回填。
+            const form = ref({ name: '', status: 1, password: '', balance: null, role: 'user' });
+            // 记录编辑前的角色:只有角色**真的变了**才提交 role。
+            // 否则 admin 改 owner 的名字时会连带提交 role='owner',
+            // 触发后端的 owner_required 403(转让 owner 需要 owner 权限)。
+            const originalRole = ref('user');
             const openCreate = () => {
                 editing.value = false; editingId.value = 0;
-                form.value = { name: '', status: 1, password: '', balance: null, is_admin: false };
+                form.value = { name: '', status: 1, password: '', balance: null, role: 'user' };
+                originalRole.value = 'user';
                 modalErr.value = ''; showModal.value = true;
             };
             const openEdit = (u) => {
                 editing.value = true; editingId.value = u.id;
-                form.value = { name: u.name, status: u.status === 3 ? 1 : u.status, password: '', balance: null, is_admin: false };
+                const cur = u.role || (u.is_admin ? 'admin' : 'user');
+                form.value = {
+                    name: u.name,
+                    status: u.status === 3 ? 1 : u.status,
+                    password: '',
+                    balance: null,
+                    role: cur,
+                };
+                originalRole.value = cur;
                 modalErr.value = ''; showModal.value = true;
             };
             const closeModal = () => { showModal.value = false; };
@@ -318,16 +348,20 @@
                         const patch = {};
                         if (form.value.name.trim() !== '') patch.name = form.value.name.trim();
                         if (form.value.status) patch.status = form.value.status;
+                        // ★ 只在角色真的变化时才传 role(见 originalRole 注释)
+                        if (form.value.role && form.value.role !== originalRole.value) {
+                            patch.role = form.value.role;
+                        }
                         await http.patch(`/admin/users/${editingId.value}`, patch);
                         toast('ok', '用户已更新');
                     } else {
                         const body = { name: form.value.name.trim(), status: form.value.status };
-                        // 只有填写/勾选才传字段:留空密码=走首次设密,balance 留空=默认 0,不勾 is_admin=普通用户(D16/D26 可选指针)
+                        // 只有填写才传字段:留空密码=走首次设密,balance 留空=默认 0,role=user 时不传(后端默认)
                         if (form.value.password && form.value.password.trim()) body.password = form.value.password.trim();
                         if (form.value.balance !== null && form.value.balance !== '' && !Number.isNaN(Number(form.value.balance))) {
                             body.balance = Number(form.value.balance);
                         }
-                        if (form.value.is_admin) body.is_admin = true;
+                        if (form.value.role && form.value.role !== 'user') body.role = form.value.role;
                         await http.post('/admin/users', body);
                         toast('ok', '用户已创建');
                     }
