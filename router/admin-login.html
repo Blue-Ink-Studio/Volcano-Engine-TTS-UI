@@ -105,10 +105,18 @@
                     location.href = '/dashboard';
                 } catch (e) {
                     const st = e.response?.status;
-                    loginErr.value = st === 401 ? '账号或密码不正确。'
-                        : st === 403 ? '该账号已被禁用，请联系管理员。'
-                        : st === 429 ? '尝试次数过多，请稍后再试。'
-                        : '登录失败: ' + (e.response?.data?.error?.message || e.message);
+                    const err = e.response?.data?.error;   // 非 JSON(如代理返回 HTML)时为 undefined
+                    const code = err?.code;
+                    const msg = err?.message;
+                    // 403 不等于"被禁用":只有 code=user_disabled 才是业务禁用,
+                    // 其余 403 多来自反向代理 / WAF / 访问策略,必须如实区分——
+                    // 否则任何一种 403 都会被误报成"账号被禁用",无法定位。
+                    if (st === 401) loginErr.value = '账号或密码不正确。';
+                    else if (code === 'user_disabled') loginErr.value = '该账号已被禁用，请联系管理员。';
+                    else if (st === 429) loginErr.value = '尝试次数过多，请稍后再试。';
+                    else if (st === 403) loginErr.value = '登录被拒绝（HTTP 403' + (msg ? '：' + msg : '') +
+                        '）。若未被管理员禁用，通常是反向代理或访问策略拦下了请求。';
+                    else loginErr.value = '登录失败: ' + (msg || e.message);
                 } finally {
                     loading.value = false;
                 }
