@@ -1,6 +1,6 @@
 module github.com/volcano-tts/tts-api
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
