@@ -2,7 +2,7 @@
 //
 // 与业务线(API Key)严格分离(文档 §6 / §6.1):
 //   - ValidateSession:只接受 JWT,服务 /api/me/*
-//   - RequireAdminOrJWT:接受 admin_key **或** admin JWT,服务 /api/admin/* 与 /dashboard*
+//   - RequireAdminOrJWT:只接受 admin JWT(v0.3.2 起 admin_key 已移除),服务 /api/admin/* 与 /dashboard*
 package middleware
 
 import (
@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/volcano-tts/tts-api/setting"
 	"github.com/volcano-tts/tts-api/store"
 )
 
@@ -292,11 +291,15 @@ func ValidateSession(next http.Handler) http.Handler {
 
 // RequireAdminOrJWT 是管理接口(/api/admin/*、/dashboard*)的统一鉴权层(决策 #16)。
 //
-// 判定顺序:先按 JWT 解析(会话线)→ 不通过再走 admin_key 常量时间比较(兼容线)。
+// 判定顺序:只认 JWT(会话线)。**admin_key 旁路已在 v0.3.2 移除** ——
+// 那条路只在"运维手里有一把长期万能口令"时才有用,代价却是鉴权口径分裂:
+// 改密踢人(token_version)踢不掉它,审计也分不清是谁在操作。
+// 现在唯一的救援入口是本机的 `tts-api reset-password`(见 main_cli.go)。
+//
 //   - 合法 JWT 且 is_admin=true → 放行(身份进 ctx)
 //   - 合法 JWT 但 is_admin=false → 403 admin_required(凭证有效、权限不够;不是 401)
 //   - 合法 JWT 但用户被禁用 / 被改密踢旧 → 明确回报 user_disabled / session_revoked
-//   - 两者皆不通过 → 401 admin_required(沿用 3b 的 code,前端零改动)
+//   - 无凭证或不合法 → 401 admin_required(code 沿用,前端零改动)
 func RequireAdminOrJWT(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
@@ -307,57 +310,19 @@ func RequireAdminOrJWT(next http.Handler) http.Handler {
 			return
 		}
 
-		if raw := sessionTokenOf(r); raw != "" {
-			if _, err := ParseSessionToken(raw); err == nil {
-				// 是合法 JWT → 走会话线
-				sc, status, code := resolveSession(r)
-				switch {
-				case sc != nil && sc.IsAdmin:
-					next.ServeHTTP(w, r.WithContext(WithSessionCaller(r.Context(), sc)))
-					return
-				case sc != nil:
-					denySession(w, r, http.StatusForbidden, SessionCodeAdminOnly, sessionMessage(SessionCodeAdminOnly))
-					return
-				case code != SessionCodeInvalid && code != SessionCodeRequired:
-					// 可解析但用户不可用(禁用/改密踢旧/DB 未就绪)→ 明确回报
-					denySession(w, r, status, code, sessionMessage(code))
-					return
-				}
-				// 落到这里:JWT 可解析但回查判为 invalid(如 user 已删除)→ 保守回退 admin_key
-			}
-		}
-
-		// 回退:admin_key 兼容通道
-		keys := setting.GetAdminKeys()
-		if len(keys) == 0 {
-			denyAdmin(w, r)
+		sc, status, code := resolveSession(r)
+		switch {
+		case sc != nil && sc.IsAdmin:
+			next.ServeHTTP(w, r.WithContext(WithSessionCaller(r.Context(), sc)))
+			return
+		case sc != nil:
+			denySession(w, r, http.StatusForbidden, SessionCodeAdminOnly, sessionMessage(SessionCodeAdminOnly))
+			return
+		default:
+			denySession(w, r, status, code, sessionMessage(code))
 			return
 		}
-		if !inAPIKeyList(bearerToken(r), keys) {
-			denyAdmin(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
-}
-
-// BearerTokenOf 导出 Authorization: Bearer <tok> 的取值,供 controller 复用
-// (例如 setup-password 的 admin_key 通道需要自行取凭证做通道判断)。
-func BearerTokenOf(r *http.Request) string { return bearerToken(r) }
-
-// MatchesAdminKey 判断给定凭证是否命中当前管理凭证列表(常量时间比较)。
-//
-// 供 setup-password 的 admin_key 通道复用(决策 D23),避免在 controller 里
-// 重写一遍比较逻辑而造成安全口径漂移。
-func MatchesAdminKey(token string) bool {
-	if token == "" {
-		return false
-	}
-	keys := setting.GetAdminKeys()
-	if len(keys) == 0 {
-		return false
-	}
-	return inAPIKeyList(token, keys)
 }
 
 // RequireOwnerForRequest 是 **owner 权限的字段级判定入口**(STAGE5 定案 A2)。

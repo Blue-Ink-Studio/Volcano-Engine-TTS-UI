@@ -223,19 +223,16 @@ func Setup() *mux.Router {
 
 	// /api/settings 全局设置 (鉴权) — M3
 	// 同样:/api/admin/settings 为正式路径,/api/settings 为过渡期别名。
-	// 注意更长的 /api/admin/settings/admin-key 必须**先注册**(mux 按注册顺序取首个匹配)。
-	r.Handle("/api/admin/settings/admin-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAdminKeyHandler))).Methods("PUT")
 	r.Handle("/api/admin/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
 	r.Handle("/api/admin/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
 	r.Handle("/api/admin/settings/api-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
 	// STAGE5:`auth_key` 已退役(契约 §8)—— 它的两条写入路由(admin 前缀与过渡别名)一并下线。
-	// 业务鉴权现在只看 tokens 表(用户自建令牌);管理鉴权看 owner JWT 或 admin_key。
+	// 业务鉴权现在只看 tokens 表(用户自建令牌);管理鉴权只看 owner/admin 的 JWT。
 
 	r.Handle("/api/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
 	r.Handle("/api/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
 	r.Handle("/api/settings/api-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
 	// STAGE5:`/api/settings/auth-key` 同样已下线(auth_key 退役)。
-	r.Handle("/api/settings/admin-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAdminKeyHandler))).Methods("PUT")
 	r.Handle("/api/settings/cors", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsCORSHandler))).Methods("PUT")
 
 	// ===== 阶段 2:渠道管理接口(/api/admin/channels) =====
@@ -272,13 +269,13 @@ func Setup() *mux.Router {
 	r.HandleFunc("/api/auth/login", controller.LoginHandler).Methods("POST")
 	// 登出只清 cookie,不需要凭证——没登录的人调它也只是收到过期空 cookie。
 	r.HandleFunc("/api/auth/logout", controller.LogoutHandler).Methods("POST")
-	// setup-password 的通道校验(本机 socket peer 或 admin_key)在 handler 内完成,
+	// setup-password 的通道校验(只允许本机 socket peer)在 handler 内完成,
 	// 因此这里**不套** ValidateSession —— 目标用户此刻还没有可用凭证(决策 D23/D32)。
 	r.HandleFunc("/api/auth/setup-password", controller.SetupPasswordHandler).Methods("POST")
 
 	// ===== STAGE4:普通用户自助接口(仅 JWT,决策 #14) =====
 	//
-	// admin_key 在此不可用;admin 的 JWT 可用(决策 D28)。
+	// admin_key 已移除;admin 的 JWT 可用(决策 D28)。
 	r.Handle("/api/me", requireSession(controller.MeHandler)).Methods("GET")
 	r.Handle("/api/me/password", requireSession(controller.MePasswordHandler)).Methods("POST")
 	r.Handle("/api/me/tokens", requireSession(controller.MeTokensListHandler)).Methods("GET")
@@ -388,7 +385,7 @@ func acceptsHTML(accept string) bool {
 // requireSession 是 /api/me/* 的挂载糖:统一套 ValidateSession(仅 JWT,决策 #14)。
 //
 // 单列一个函数是为了让 10 条自助路由的注册保持单行,避免重复 4 段,也避免
-// 将来有人误把某一条改成 RequireAdminOrJWT(那会让 admin_key 拿到用户数据)。
+// 将来有人误把某一条改成 RequireAdminOrJWT(那会让管理员拿到用户数据)。
 func requireSession(h http.HandlerFunc) http.Handler {
 	return middleware.ValidateSession(h)
 }

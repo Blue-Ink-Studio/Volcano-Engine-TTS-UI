@@ -484,7 +484,7 @@
     <script src="/portal/portal-shell.js"></script>
     <script>
     const { createApp, ref, computed, onMounted, onBeforeUnmount } = Vue;
-    const { http, toast, USE_MOCK, mountPortalShell, isAdminKey, logout,
+    const { http, toast, USE_MOCK, mountPortalShell, logout,
             formatInt, formatQty, fmtTime, fmtDate } = window.portal;
 
     // 401/403 判定(§17 错误码总表)
@@ -789,13 +789,8 @@
             // ---------- 初始化 ----------
             let pollTimer = null;
             onMounted(() => {
+                // 凭证在 HttpOnly cookie 里(读取的只是 ttshub_sess=1 在线标记)
                 const cred = window.admin.getCred();
-                if (cred && isAdminKey(cred)) {
-                    // 门户接口只认 JWT(§6 #14):admin_key 直连会全部 401,直接引导走账号密码登录
-                    toast('warn', '用户门户需要账号密码登录，正在跳转登录页');
-                    setTimeout(() => { location.href = '/login?next=%2Fportal'; }, 1200);
-                    return;
-                }
                 // 无凭证 → 登录后回到门户,而不是默认落到后台看板
                 if (!cred) { location.href = '/login?next=%2Fportal'; return; }
                 boot();

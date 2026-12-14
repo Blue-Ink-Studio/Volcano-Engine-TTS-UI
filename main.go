@@ -37,6 +37,11 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	log.SetPrefix("[TTS-Server] ")
 
+	// 0) 运维子命令(reset-password / list-users):只动库,不起服务。
+	if runCLI(os.Args[1:]) {
+		return
+	}
+
 	// 1) 加载引导环境变量(PORT / TTS_ADMIN_KEY / OPENAI_TTS_API_KEY 兜底)
 	// 注: Auth.APIKeys 在 InitAllConfigs 里先读 env,后被 LoadRuntimeConfig 覆盖为 DB 值。
 	setting.InitAllConfigs()
@@ -139,26 +144,18 @@ func main() {
 	// 5) 启动摘要日志(此时 Auth.APIKeys 已是 DB 值,日志反映真实状态)
 	setting.LogStartupSummary()
 
-	// 5.1) v0.3.0 前置校验:normal 模式下必须有管理凭证。
-	// 为什么 fail-fast 而不是警告:mware.RequireAdmin 在凭证为空时**拒绝**访问
-	// (不再像 v0.3.0 之前那样放行)。若此处不拦住,服务会正常起来,
-	// 但 /dashboard 与所有 /api/admin/* 全部 401 —— 相当于把自己锁在门外。
-	// 宁可启动失败并打印明确原因,也不要起来一个进不去后台的实例。
 	// 5.1) STAGE5(契约 §3):这里**不再 fail-fast**。
 	//
-	// STAGE5 起管理入口以 **owner 账号 + JWT** 为主:setup 会创建超管,
-	// admin_key(DB)只是**可选**的运维后门。因此"没有 admin_key"是完全正常的状态;
-	// 继续 Fatalf 会造成"装完 → 重启 → 起不来",而且此时没有任何入口去设置 admin_key
-	// (想进设置页得先能启动)—— 死锁。
+	// STAGE5 起管理入口只有一条路:**账号 + JWT**。历史上留过一个 admin_key
+	// 作为"运维后门",v0.3.2 起彻底移除 —— 它的两条用途都已有更好的替代:
+	//   - owner 忘密码  → 本机跑 `tts-api reset-password --user <name>`
+	//   - 脚本调管理接口 → 用账号登录换 JWT(与浏览器同一条路径)
+	// 移除动机:多一个长期有效、可被写进脚本/截图/日志的万能凭证,收益远小于风险;
+	// 而且管理接口的鉴权口径会因为"这条旁路"而分裂(改密踢人踢不掉它)。
 	//
-	// 保留一条 WARN:让运维知道此刻"owner 忘密码"只能靠账号密码,没有后门可救。
-	if installer.GetMode() == installer.ModeNormal && len(setting.GetAdminKeys()) == 0 {
-		log.Printf("[main][WARN] 未配置 admin_key:管理入口依赖 owner 账号的 JWT。" +
-			"建议登录后在 /dashboard 设置一个 admin_key 作为紧急恢复凭证(owner 忘密码时的唯一后门)")
-	}
-	if installer.GetMode() == installer.ModeNormal {
-		log.Printf("[main] 管理凭证来源: %s", setting.GetAdminKeySource())
-	}
+	// 因此这里不再做任何"管理凭证缺失"的告警:没有密码账号才是问题,
+	// 那个场景由启动摘要里的可登录 owner 检查覆盖。
+	log.Printf("[main] 管理入口: owner 账号 + JWT(admin_key 已移除;密码找回用 reset-password 子命令)")
 
 	log.Printf("[main] 当前模式: %s (db=%s lock=%s)", res.Mode, dbPath, res.LockPath)
 

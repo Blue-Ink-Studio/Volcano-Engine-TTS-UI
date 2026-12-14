@@ -61,20 +61,16 @@
                             </div>
                             <span class="pill pill-accent">敏感</span>
                         </div>
-                        <div class="settings-note" style="margin-bottom: 20px;">业务接口使用 <code>/v1/audio/speech</code>，客户端凭据即下方 Key；管理后台以账号登录为主，<code>admin_key</code> 仅作运维兜底。</div>
+                        <div class="settings-note" style="margin-bottom: 20px;">业务接口使用 <code>/v1/audio/speech</code>，客户端凭据即下方 Key；管理后台只认账号登录（admin_key 已移除）。</div>
                         <div class="field">
                             <label>客户端 Key（只读）</label>
                             <div class="input-static">{{ settings.auth_key || '(未设置)' }}</div>
                             <div class="hint">该 Key 已停用自助轮换，如需更换请直接改库或重新初始化。</div>
                         </div>
                         <div class="field">
-                            <label>独立管理凭证 admin_key</label>
-                            <div class="input-static" style="margin-bottom: 8px;">{{ settings.admin_key || (settings.admin_key_source === 'auth_key' ? '未单独配置（回退用客户端 Key）' : '(未设置)') }}</div>
-                            <div class="input-group">
-                                <input type="password" v-model="adminKeyInput" placeholder="留空则不改动；输入新值即覆盖">
-                                <button class="btn btn-primary" @click="saveAdminKey" :disabled="!adminKeyInput">更新</button>
-                            </div>
-                            <div class="hint">仅用于无账号时的管理接口调用；设置后不影响正常登录。</div>
+                            <label>忘记 owner 密码怎么办</label>
+                            <div class="input-static" style="margin-bottom: 8px;">请在服务器本机执行 <code>tts-api reset-password --user &lt;用户名&gt;</code></div>
+                            <div class="hint">该命令直接改库并踢掉该账号全部旧会话，不需要任何长期口令；docker 部署用 <code>docker exec -it &lt;容器名&gt; ./tts-api reset-password --user owner</code>。</div>
                         </div>
                     </section>
 
@@ -204,7 +200,6 @@
             // 表单里不再包含该字段,也不再提交它。
             const settingsForm = ref({ default_resource_id: '', default_format: 'mp3', sample_rate: 24000, model: '' });
             const apiKeyInput = ref('');
-            const adminKeyInput = ref('');
 
             const corsForm = ref({ allow_all: false, origins: '' });
             const savingCors = ref(false);
@@ -288,17 +283,6 @@
                     toast('err', '更新失败: ' + (e.response?.data?.error?.message || e.message));
                 }
             };
-            const saveAdminKey = async () => {
-                if (!adminKeyInput.value) return;
-                try {
-                    await http.put('/settings/admin-key', { admin_key: adminKeyInput.value });
-                    adminKeyInput.value = '';
-                    await loadSettings();
-                    toast('ok', 'admin_key 已更新');
-                } catch (e) {
-                    toast('err', '更新失败: ' + (e.response?.data?.error?.message || e.message));
-                }
-            };
             const resetSettingsForm = () => { loadSettings(); };
 
             onMounted(() => {
@@ -312,10 +296,10 @@
             });
 
             return {
-                overview, settings, settingsLoaded, settingsError, settingsForm, apiKeyInput, adminKeyInput,
+                overview, settings, settingsLoaded, settingsError, settingsForm, apiKeyInput,
                 savingSettings, savingCors,
                 corsForm, corsCurrentLabel, saveCors,
-                saveSettings, saveApiKey, saveAdminKey, resetSettingsForm,
+                saveSettings, saveApiKey, resetSettingsForm,
                 reloadAll,
             };
         },

@@ -137,6 +137,9 @@ func MePasswordHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[me] 改密成功 user_id=%d(旧 token 已失效)", u.ID)
+	// 凭证在 HttpOnly cookie 里,新 token 必须回写 cookie —— 否则浏览器还带着
+	// 被 token_version 作废的旧会话,改完密下一个请求就 401 被踢下线。
+	middleware.SetSessionCookie(w, r, tok, 0)
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok})
 }
 

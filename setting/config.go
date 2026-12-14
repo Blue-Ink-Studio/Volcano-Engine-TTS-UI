@@ -41,14 +41,6 @@ var (
 	// 用 map[string]string 而非火山类型,避免把厂商结构暴露给主干。
 	globalExtras map[string]string
 	authAPIKeys  []string
-	// adminAPIKeys 是**管理接口专用**凭证(admin_key)。
-	// 与 authAPIKeys(业务侧,/v1/audio/speech 用)分离:
-	//   - admin_key 为空时回退到 auth_key/env,老部署行为完全不变
-	//   - admin_key 配了之后,业务 key 无法访问 /api/admin/*,权限隔离成立
-	// 详见 docs/IMPLEMENT_v0.3.0.md 阶段 1。
-	adminAPIKeys []string
-	// adminKeySource 记录管理凭证的来源,仅用于启动摘要与排障。
-	adminKeySource string
 	// corsAllowAll / corsOrigins 拆成两个独立字段,各自在 RLock 下读取,
 	// 避免 CORSConfig 整体读时被 Lock 阻塞热路径。
 	corsAllowAll bool
@@ -174,40 +166,6 @@ func SetAuthAPIKeys(keys []string) {
 	out := make([]string, len(keys))
 	copy(out, keys)
 	authAPIKeys = out
-}
-
-// GetAdminKeys 读**管理接口专用**凭证列表;返回拷贝防止业务侧持有底层 slice。
-// 供 middleware.RequireAdmin 使用;业务侧鉴权请用 GetAuthAPIKeys。
-func GetAdminKeys() []string {
-	ttsMu.RLock()
-	defer ttsMu.RUnlock()
-	if len(adminAPIKeys) == 0 {
-		return nil
-	}
-	out := make([]string, len(adminAPIKeys))
-	copy(out, adminAPIKeys)
-	return out
-}
-
-// SetAdminKeys 整体替换管理凭证;入参被复制。source 仅用于启动摘要展示。
-func SetAdminKeys(keys []string, source string) {
-	ttsMu.Lock()
-	defer ttsMu.Unlock()
-	adminKeySource = source
-	if len(keys) == 0 {
-		adminAPIKeys = nil
-		return
-	}
-	out := make([]string, len(keys))
-	copy(out, keys)
-	adminAPIKeys = out
-}
-
-// GetAdminKeySource 返回管理凭证来源:admin_key / auth_key / env / ""(未配置)。
-func GetAdminKeySource() string {
-	ttsMu.RLock()
-	defer ttsMu.RUnlock()
-	return adminKeySource
 }
 
 // GetCORSAllowAll 读 CORS 是否放行所有来源。
@@ -472,16 +430,9 @@ func LoadRuntimeConfig(s Store) error {
 	// GetAuthAPIKeys() 只在安装模式的兜底分支里被使用。
 	SetAuthAPIKeys(nil)
 
-	// 管理凭证:【STAGE5 起只有 admin_key(DB) 一个来源】。
-	//
-	// 旧优先级是 admin_key(DB) > auth_key(DB) > OPENAI_TTS_API_KEY(env),
-	// 后两者已退役。admin_key 现在定位为**可选的运维后门**(契约 D3d):
-	// 管理入口以 owner 账号 + JWT 为主,admin_key 用于"owner 忘密码"时自救。
-	if all["admin_key"] != "" {
-		SetAdminKeys([]string{all["admin_key"]}, "admin_key")
-	} else {
-		SetAdminKeys(nil, "")
-	}
+	// 管理凭证:v0.3.2 起**不存在独立管理凭证**。
+	// 管理接口只认账号 JWT;旧库里的 admin_key 行会被忽略(不再读取、不再生效),
+	// 需要时可以自行删掉该 settings 行,不影响启动。
 
 	// CORS 配置:DB > env
 	// cors_allow_all (bool): 允许所有来源(*)
@@ -595,17 +546,8 @@ func LogStartupSummary() {
 		log.Printf("业务鉴权: 检测到 %d 个全局 key(⚠️ 非预期状态,STAGE5 起不应再有)", len(authKeys))
 	}
 
-	// v0.3.0 的 admin_key > auth_key > env 优先级在 STAGE5 收敛为**只有 admin_key**;
-	// admin_key 现在是可选的运维后门,管理入口以 owner 账号 + JWT 为主。
-	switch GetAdminKeySource() {
-	case "admin_key":
-		log.Printf("管理凭证: 使用独立 admin_key(业务 key 无法访问管理接口)")
-	case "auth_key":
-		log.Printf("管理凭证: ⚠️ 来源为已退役的 auth_key —— 请改设 admin_key,或清空它以只依赖 owner 账号")
-	default:
-		log.Printf("管理凭证: 未配置 admin_key(正常状态);管理入口依赖 owner 账号登录;" +
-			"建议在 /dashboard 设置 admin_key 作为紧急恢复凭证")
-	}
+	// v0.3.2:admin_key 已移除,管理入口唯一凭证是账号 JWT。
+	log.Printf("管理凭证: 仅账号 + JWT(admin_key 已移除;忘密码用 tts-api reset-password)")
 
 	allowAll := GetCORSAllowAll()
 	origins := GetCORSOrigins()

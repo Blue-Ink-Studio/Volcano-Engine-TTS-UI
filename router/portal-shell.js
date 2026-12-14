@@ -1,6 +1,6 @@
 /* portal-shell.js — 普通用户门户共享脚本
    加载方式: <script src="/portal/portal-shell.js"></script>
-   暴露到 window.portal: { USE_MOCK, http, mountPortalShell, isAdminKey, logout,
+   暴露到 window.portal: { USE_MOCK, http, mountPortalShell, logout,
                            toast, formatQty, formatInt, fmtTime, fmtDate, todayStr, shiftDate }
 
    职责(§9.1 / §16.2):
@@ -46,16 +46,6 @@
         const d = new Date();
         d.setDate(d.getDate() + days);
         return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    };
-
-    // 兼容旧调用:账号密码登录后凭证在 cookie 里,不存在 admin_key 混用的场景了。
-    // 保留函数形状,给 portal.html 的 init 判断用;'cookie' 标记不算 admin_key。
-    const isAdminKey = (cred) => {
-        const c = (cred === undefined || cred === null) ? admin.getCred() : String(cred);
-        if (!c) return false;
-        if (c === 'cookie') return false;
-        if (c.split('.').length === 3) return false;
-        return true;
     };
 
     // 登出:清槽 → 统一登录页(X10:/login 与 /dashboard/login 同页)
@@ -381,7 +371,6 @@
         USE_MOCK,
         http,
         mountPortalShell,
-        isAdminKey,
         logout,
         beginCredProtect,
         toast,

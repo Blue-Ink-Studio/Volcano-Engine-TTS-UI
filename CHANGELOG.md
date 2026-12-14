@@ -2,6 +2,47 @@
 
 本项目的所有重要变更都记录在本文档。版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.3.2] - 2026-12-14
+
+### 会话态改 HttpOnly Cookie · 移除 admin_key
+
+> v0.3.1 的补丁版本，数据库 schema 保持 v7，无需迁移。
+> **破坏性变更**：`admin_key` 相关路由与配置项全部下线。
+
+#### 修复
+
+- **"每跳一个页面就要重新登录"**：根因是 JWT 存 `sessionStorage`，
+  而 `sessionStorage` 按标签页隔离 —— 门户/后台被新标签页或应用内浏览器打开时读不到凭证。
+  - 凭证改由服务端下发 `ttshub_session`（**HttpOnly** + `SameSite=Lax` + 24h，
+    HTTPS 下自动 `Secure`），另发一个不含秘密的可读标记 `ttshub_sess=1` 供首帧判断
+  - 前端不再读写任何 token 存储；`/dashboard*` 的 HTML 导航由服务端判定会话，
+    未登录 302 `/login?next=`，非管理员 302 `/portal`
+  - 新增 `POST /api/auth/logout`
+  - 凭 cookie 的写请求增加 CSRF 同源校验（`Origin` / `Sec-Fetch-Site`），失败 403 `csrf_rejected`
+- **改密后被自己踢下线**：`POST /api/me/password` 会 `token_version+1`，
+  但新 token 只写在响应体里、没回写 cookie，浏览器继续带旧会话 → 下一个请求即 401。
+  现在改密成功同时刷新会话 cookie。
+
+#### 移除（破坏性）
+
+- **`admin_key` 彻底移除**：管理接口只认账号 JWT，不再存在长期万能口令。
+  - 删除路由 `PUT /api/admin/settings/admin-key`、`PUT /api/settings/admin-key`
+  - 删除 `middleware.RequireAdmin` / `MatchesAdminKey` / `BearerTokenOf`（`admin_auth.go` 整文件移除）
+  - 删除 `setting.GetAdminKeys` / `SetAdminKeys` / `GetAdminKeySource` 与启动摘要分支
+  - `SettingsResponse` 不再返回 `admin_key` / `admin_key_set` / `admin_key_source`
+  - 前端设置页移除 admin_key 展示与更新区块
+  - 旧库 `settings.admin_key` 行不再被读取；可自行删除该行，不影响启动
+- `POST /api/auth/setup-password` 只剩「本机 socket peer」一条通道（原先另一条是携带 admin_key）
+
+#### 新增
+
+- **`tts-api` 运维子命令**（替代 admin_key 的"忘密码自救"）
+  - `reset-password --user <名字> [--password <pwd>] [--db <path>]`：直接改库，
+    自动 `token_version+1` 踢掉该账号全部旧会话；不给密码则生成 16 位随机口令并只打印一次
+  - `list-users`：列出 id / 名称 / 角色 / 状态 / 是否已设密 / 令牌版本
+  - `help`：用法与 docker 示例
+  - docker 用法：`docker exec -it <容器名> ./tts-api reset-password --user owner`
+
 ## [0.3.1] - 2026-12-12
 
 ### 前端 UI 重做 · Go 1.26.11 · 发版流程加固

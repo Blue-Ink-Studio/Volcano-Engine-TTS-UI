@@ -10,7 +10,7 @@
 - **音色库**: 多 voice 动态路由,未知 / 禁用 voice 返回明确错误
 - **多格式输出**: mp3 / ogg_opus / pcm / wav (内部转 pcm + 本地拼头) / aac / flac
 - **鉴权 + 限流**: API Key 校验, IP 速率限制, 全局并发限制
-- **凭证分离**(v0.3.0): 管理后台可配独立 `admin_key`,业务调用 Key 无法访问管理接口
+- **管理入口只有账号登录**(v0.3.2): 管理接口只认 owner/admin 的 JWT,业务调用 Key 无法访问管理接口;`admin_key` 已移除
 - **观测**: Prometheus 文本格式 + 服务状态, **默认无匿名监控端点**(v0.3.0 起)
   - `/healthz` 匿名存活探针(不含任何字段)· `/api/admin/metrics` 与 `/api/admin/health` 需鉴权
   - 根路径 `/metrics` 默认 404,需 `METRICS_ALLOW_CIDR` 内网白名单才注册
@@ -68,17 +68,17 @@ v0.3.0 新增(均可选):
 |---|---|
 | `METRICS_ALLOW_CIDR` | 根路径 `/metrics` 的内网 CIDR 白名单(逗号分隔)。不配则根路径完全不注册 |
 
-> ✅ **STAGE5 起不再有"缺凭证就拒绝启动"的行为。**
+> ✅ **不再有"缺凭证就拒绝启动"的行为。**
 >
 > 旧版(v0.3.0~STAGE4)在 normal 模式下若 `admin_key` / `auth_key` / `OPENAI_TTS_API_KEY`
-> 全为空会 `Fatal` 退出。STAGE5 把管理入口改成 **owner 账号 + JWT**,凭证不再是启动前提,
-> 因此该 fail-fast **已删除**(它会与"setup 只创建超管、渠道与凭证全部推迟到建站后"冲突,
-> 造成"装完重启即起不来"的死锁)。未配置 `admin_key` 时只打一条 WARN。
+> 全为空会 `Fatal` 退出。现在管理入口是 **owner 账号 + JWT**,凭证不再是启动前提,
+> 该 fail-fast 已删除(它会与"setup 只创建超管、渠道与凭证全部推迟到建站后"冲突,
+> 造成"装完重启即起不来"的死锁)。
 >
-> ⚠️ **建议登录后在 `/dashboard` 设置一个 `admin_key`**:它是 owner 忘记密码时的**唯一后门**
-> (`admin_key` 在管理接口上等价 owner)。同机反代部署时**必须**设置,原因见"公网部署安全清单"。
+> ⚠️ **v0.3.2 起 `admin_key` 已彻底移除**:管理接口只认账号 JWT,不存在任何长期万能口令。
+> owner 忘密码时在**服务器本机**执行 `tts-api reset-password --user <用户名>`(直接改库 + 踢掉全部旧会话)。
 
-**所有业务配置**(`api_key` / `default_resource_id` / `default_speaker` / `default_format` / `sample_rate` / `model` / `model_type` / `explicit_language` / `enable_subtitle` / `timeout` / `cors_origins` / `cors_allow_all` / **`admin_key`** / `trusted_proxy_hops`) — 全部在 `/dashboard` 设置,持久化到 SQLite。
+**所有业务配置**(`api_key` / `default_resource_id` / `default_speaker` / `default_format` / `sample_rate` / `model` / `model_type` / `explicit_language` / `enable_subtitle` / `timeout` / `cors_origins` / `cors_allow_all` / `trusted_proxy_hops`) — 全部在 `/dashboard` 设置,持久化到 SQLite。管理凭证不在这张表里:它只来自账号登录。
 
 > **STAGE5 起 `auth_key` 已退役**(连同它的两条写入路由)。渠道凭证属于**渠道级**配置,
 > 在 `/dashboard` → 渠道管理里逐渠道配置,不再有"全局 api_key"。
@@ -99,8 +99,10 @@ env 仍可作为 fallback 读(老用户兼容),但**新用户应通过 WebUI 配
 > 本系统是多渠道 hub,建站阶段不应该绑死某一个上游的 `api_key` + 音色 ——
 > 装完后到 `/dashboard` → **渠道管理**逐渠道添加(凭证 + 该渠道支持的音色)即可。
 >
-> **装完请务必做两件事**:① 加一个渠道(否则 `/v1/audio/speech` 会返 `503 no_channel`);
-> ② 到设置页配一个 `admin_key`(owner 忘密码时的唯一后门)。
+> **装完请务必做一件事**:加一个渠道(否则 `/v1/audio/speech` 会返 `503 no_channel`)。
+>
+> 忘密码不用配任何应急口令:在服务器本机执行 `tts-api reset-password --user <用户名>`
+> (docker:`docker exec -it <容器名> ./tts-api reset-password --user owner`)。
 >
 > 超管初始余额为 **0**:调用计费走余额,需要先给自己充值(生成充值码或直接改余额)。
 
@@ -110,7 +112,7 @@ env 仍可作为 fallback 读(老用户兼容),但**新用户应通过 WebUI 配
 |---|---|
 | 仪表盘 | 进程状态 / 内存 / 启动时长 / 配置检查 |
 | 音色管理 | CRUD 音色: 名称 / speaker / 资源 ID / 模型 / 语言 / 启用 / 描述 |
-| 设置 | 全局设置: API Key / 默认资源 ID / 默认音色 / 格式 / 采样率 / 子模型 / **admin_key**(紧急恢复凭证) |
+| 设置 | 全局设置: 客户端 Key / 默认资源 ID / 格式 / 采样率 / 子模型 / CORS(admin_key 已移除,密码找回见运维段) |
 | 渠道管理 | 多渠道 CRUD: 凭证 / 支持的音色 / 优先级 / 权重 / 启用 / 渠道分组(`channel_group`) |
 | CORS | 白名单 (逗号分隔) 或 `*` 模式 |
 | 退出 | 清除 session |
@@ -173,7 +175,7 @@ curl http://localhost:8080/healthz
 
 ### `GET /health`(v0.3.0 起需鉴权)
 
-**需管理凭证**(`Authorization: Bearer <admin_key>`)。返回完整健康数据:
+**需管理员会话**(登录态 cookie,或 `Authorization: Bearer <账号登录换来的 JWT>`)。返回完整健康数据:
 
 ```json
 {
@@ -337,8 +339,8 @@ chmod 600 /path/to/backup/*.db
 **配套建议**:
 - 宿主机上跑服务的**用户**应当是专用低权限用户(不要用 root);
 - 定期轮换上游 API Key(渠道管理页改完即生效);
-- `admin_key` 属于"持有即可完全控制"的凭证,同样以明文存在 `settings` 表里,
-  按同样的标准保护数据库文件。
+- 管理入口没有长期万能凭证,数据库文件里只有账号的 `password_hash` 和 JWT secret,
+  但这两者泄露同样等于丢管理权,按同样的标准保护 `tts.db` 与 `jwt_secret`。
 
 ### 内网出站防护(STAGE6)
 
@@ -389,11 +391,14 @@ chmod 600 /path/to/backup/*.db
         -H 'Content-Type: application/json' \
         -d '{"name":"default","password":"<强密码>"}'
    ```
-   也可在任意机器携带有效 `admin_key` 调用(二选一通道)。
+   远程场景没有第二条通道了(v0.3.2 移除了 `admin_key`),
+   请在服务器本机执行 `tts-api reset-password --user default` 直接改库并踢掉旧会话。
    设密前,系统会自动把「自由注册」关闭并打 WARN 日志 —— 这是防止
    "空密码管理员 + 开放注册"这一攻击面组合。
    ⚠️ 注意:本机判定只认 **socket 对端地址**,不认 `X-Forwarded-For`/`X-Real-IP`;
-   若用**同机反代**,所有公网请求都会被判为"本机",此时请改用 `admin_key` 通道。
+   同机反代(nginx/caddy 与 tts-api 在同一台机器)时公网请求会被判为"本机",
+   所以这个端点在反代部署下等效于对公网开放 —— 必设 `TRUSTED_PROXY_HOPS=1`
+   让真实来源可见,或干脆不用它、只用 `reset-password`。
 
 2. **注册默认是关闭的**,需管理员显式开启。
    `/dashboard/settings` → 「允许自由注册」(或 `PUT /api/admin/settings {"allow_register":true}`)。

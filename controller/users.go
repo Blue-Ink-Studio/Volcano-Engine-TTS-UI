@@ -337,7 +337,7 @@ type userUpdateReq struct {
 //
 // 两处刻意与 STAGE4 不同:
 //   - **admin 不再受保护**(定案 C2):admin 被全部降级无害,owner 随时能再提人;
-//   - **不给 admin_key 开后门**:admin_key 的自救路径是 TransferOwner(转让),
+//   - **不给管理凭证开后门**:owner 忘密码的自救路径是本机 reset-password,转让走 TransferOwner,
 //     那条路永远留下**恰好一个** owner;而"降成零 owner"不是自救,是自锁。
 //
 // 返回 true 表示已写出 409 last_owner(调用方直接 return)。

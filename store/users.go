@@ -568,7 +568,7 @@ func (s *Store) UserSetPassword(userID int64, hash string) (int64, error) {
 
 // HasUsableOwner 报告是否存在**可用的 owner**:`role='owner'` 且 `status=1` 且**已设密码**。
 //
-// 用途(STAGE5 定案 A4):清空 `admin_key` 前的唯一硬前提检查。
+// 用途:判断实例是否还有可登录的管理员(排障与单测用)。
 // 管理入口现在以账号为主、admin_key 只是运维后门,所以真正会"锁死"的是
 // "没有能登录的 owner",而不是旧判断里的"auth_key 为空"(auth_key 已退役)。
 //

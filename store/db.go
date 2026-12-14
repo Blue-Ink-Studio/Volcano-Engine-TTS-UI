@@ -769,7 +769,7 @@ func (s *Store) EnforceInitialSecurityPolicy() error {
 		return fmt.Errorf("store: enforce policy set allow_register: %w", err)
 	}
 	log.Printf("[store] WARN: default 账号尚未设置密码,已强制关闭自由注册(allow_register=0)。" +
-		"请从服务器本机或携带有效 admin_key 调用 POST /api/auth/setup-password 设置密码," +
+		"请从服务器本机调用 POST /api/auth/setup-password,或执行 tts-api reset-password --user default 设置密码," +
 		"之后可在管理后台按需重新开启注册。")
 	return nil
 }

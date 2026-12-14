@@ -6,10 +6,10 @@
 //     否则空密码账号(seed 的 default 就是 is_admin=1)可被远程
 //     直接换成管理员 JWT —— 而管理接口 RequireAdminOrJWT 接受 admin JWT,
 //     等于把 D14/D24 建的两道防线一起绕过。
-//   - D14 + D32:首次设密只允许「本机 socket peer」或「有效 admin_key」两条通道;
+//   - D14 + D32:首次设密只允许「本机 socket peer」通道;
 //     本机判定**只读 r.RemoteAddr**,忽略一切 X-Forwarded-For / X-Real-IP。
 //   - D23 + X7:setup-password **只允许给未设密账号**,已设密返 409,
-//     防止 admin_key 通道被当成"任意改他人密码"的后门。
+//     防止本机通道被当成"任意改他人密码"的后门。
 //   - D10:账号级连续失败锁定(内存 map,重启失效)。
 //   - D19:密码规范(>= 8、非纯空白),注册与改密共用 ValidatePassword。
 package controller
@@ -495,7 +495,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	// 不校验传入的 password —— 未设密的账号没有可校验的秘密。
 	if u.PasswordHash == "" {
 		loginRecordFailure(name, ip)
-		log.Printf("[auth] 账号 %q 尚未设置密码,要求先经由本机/admin_key 通道设密", u.Name)
+		log.Printf("[auth] 账号 %q 尚未设置密码,需先在服务器本机设密(或 tts-api reset-password)", u.Name)
 		writeJSON(w, http.StatusOK, map[string]any{"need_setup_password": true})
 		return
 	}
@@ -553,11 +553,14 @@ type authSetupPasswordReq struct {
 
 // SetupPasswordHandler POST /api/auth/setup-password
 //
-// 通道(决策 D23 + D32):**本机来源** 或 **有效 admin_key**。二者皆不满足 → 403。
+// 通道:**只允许本机来源**(socket peer 为回环)。
+//
+// 历史上还允许带 admin_key 调用,v0.3.2 移除 admin_key 后一并去掉;
+// 现在给未设密账号设密只有两条路:本机这个端点,或 `tts-api reset-password`。
 //
 // 只允许给**未设密**的账号设密(X7):已设密 → 409 password_already_set。
 //
-//	改密请走 POST /api/me/password;管理员重置请走 admin 的 password-reset。
+//	改密请走 POST /api/me/password;运维重置请走 `tts-api reset-password`。
 func SetupPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -568,17 +571,11 @@ func SetupPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 通道校验:本机(只读 socket peer)或 admin_key(常量时间比较)
-	byLocal := middleware.IsLocalRequest(r)
-	byAdminKey := false
-	if !byLocal {
-		byAdminKey = middleware.MatchesAdminKey(middleware.BearerTokenOf(r))
-	}
-	if !byLocal && !byAdminKey {
-		log.Printf("[auth] setup-password 拒绝:来源非本机且无有效 admin_key - 客户端=%s",
-			middleware.GetClientIP(r))
+	// 通道校验:只认本机(只读 socket peer,不看 XFF)
+	if !middleware.IsLocalRequest(r) {
+		log.Printf("[auth] setup-password 拒绝:来源非本机 - 客户端=%s", middleware.GetClientIP(r))
 		middleware.SendJSONError(w, http.StatusForbidden,
-			"setup-password is only allowed from localhost or with a valid admin key",
+			"setup-password is only allowed from localhost; use `tts-api reset-password` for remote recovery",
 			"authentication_error", "setup_not_allowed")
 		return
 	}
@@ -603,7 +600,7 @@ func SetupPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.PasswordHash != "" {
-		// X7:防止把 admin_key 通道当成任意改密后门
+		// X7:本机通道只用于"首次设密",已设密账号一律 409
 		middleware.SendJSONError(w, http.StatusConflict,
 			"password already set; use change-password or admin reset",
 			"invalid_request_error", "password_already_set")
@@ -621,13 +618,6 @@ func SetupPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		middleware.SendJSONError(w, http.StatusInternalServerError, "set password failed", "server_error", "db_write_failed")
 		return
 	}
-	log.Printf("[auth] 首次设密成功 user_id=%d name=%q 通道=%s", u.ID, u.Name, setupChannel(byLocal))
+	log.Printf("[auth] 首次设密成功 user_id=%d name=%q 通道=localhost", u.ID, u.Name)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func setupChannel(byLocal bool) string {
-	if byLocal {
-		return "localhost"
-	}
-	return "admin_key"
 }
