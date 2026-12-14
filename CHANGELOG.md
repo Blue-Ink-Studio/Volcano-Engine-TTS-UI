@@ -32,7 +32,9 @@
   - `SettingsResponse` 不再返回 `admin_key` / `admin_key_set` / `admin_key_source`
   - 前端设置页移除 admin_key 展示与更新区块
   - 旧库 `settings.admin_key` 行不再被读取；可自行删除该行，不影响启动
-- `POST /api/auth/setup-password` 只剩「本机 socket peer」一条通道（原先另一条是携带 admin_key）
+- `POST /api/auth/setup-password` 只剩「本机」一条通道（原先另一条是携带 admin_key）；
+  本机判定收紧为「socket 对端是回环 **且** 无任何转发头」——
+  同机反代（nginx/caddy/cloudflared）会带转发头，公网请求不再被误判成本机（403 而非 409）
 
 #### 新增
 

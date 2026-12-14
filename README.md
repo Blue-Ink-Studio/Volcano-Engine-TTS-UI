@@ -395,10 +395,10 @@ chmod 600 /path/to/backup/*.db
    请在服务器本机执行 `tts-api reset-password --user default` 直接改库并踢掉旧会话。
    设密前,系统会自动把「自由注册」关闭并打 WARN 日志 —— 这是防止
    "空密码管理员 + 开放注册"这一攻击面组合。
-   ⚠️ 注意:本机判定只认 **socket 对端地址**,不认 `X-Forwarded-For`/`X-Real-IP`;
-   同机反代(nginx/caddy 与 tts-api 在同一台机器)时公网请求会被判为"本机",
-   所以这个端点在反代部署下等效于对公网开放 —— 必设 `TRUSTED_PROXY_HOPS=1`
-   让真实来源可见,或干脆不用它、只用 `reset-password`。
+   ⚠️ 注意:本机判定 = **socket 对端是回环** 且 **请求里没有任何转发头**
+   (`X-Forwarded-For` / `X-Real-IP` / `Forwarded` / `CF-Connecting-IP` …)。
+   同机反代(nginx/caddy/cloudflared 与 tts-api 在同一台机器)会带上转发头,
+   因此公网经反代打进来一律 403,不会被误判成本机。
 
 2. **注册默认是关闭的**,需管理员显式开启。
    `/dashboard/settings` → 「允许自由注册」(或 `PUT /api/admin/settings {"allow_register":true}`)。

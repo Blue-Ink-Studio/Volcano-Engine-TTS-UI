@@ -347,9 +347,19 @@ func RequireOwnerForRequest(r *http.Request) bool {
 // X-Real-IP;精确模式下按跳数回走且不过滤回环 —— 两条路都可能让攻击者
 // 伪造出 127.0.0.1,从而绕过"仅本机可首次设密"的限制。
 //
-// 已知取舍:同机反代(如 nginx)时所有公网请求的 RemoteAddr 都是 127.0.0.1,
-// 本机判定对所有人成立 —— 由 admin_key 通道 + "默认关闭注册"双防线兜底(D32 已接受)。
+// 同机反代(nginx / caddy / cloudflared 与 tts-api 跑在同一台机器)时,所有公网请求的
+// RemoteAddr 都是回环地址 —— 只看 RemoteAddr 会把"公网请求"误判成"本机"。
+// v0.3.2 起 admin_key 已移除,这个端点成了未设密账号的唯一入口,不能再留这个口子:
+// 只要出现任何转发类请求头,就一律按**非本机**处理(本地运维直接 curl 不会带这些头)。
 func IsLocalRequest(r *http.Request) bool {
+	for _, h := range []string{
+		"X-Forwarded-For", "X-Real-IP", "X-Forwarded-Host",
+		"X-Forwarded-Proto", "Forwarded", "CF-Connecting-IP", "True-Client-IP",
+	} {
+		if strings.TrimSpace(r.Header.Get(h)) != "" {
+			return false
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
