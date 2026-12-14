@@ -58,6 +58,15 @@ tts.db
 tts.db-*
 tts.db.*
 installed.lock
+jwt_secret
+
+# 本地运行数据目录(tts.db*、installed.lock、jwt_secret、运行日志都落在这里)
+# 注意:tts.db* / installed.lock / *.log 的规则只覆盖文件,目录里的 jwt_secret
+# 曾漏过一只(28e8fa1 把测试实例的 64 位 JWT secret 提交了),这里整目录兜底。
+.tts-fresh/
+.tts-pub-data/
+.tts-ui-preview/
+.tts-v030-data/
 
 # DSH sandbox ACL repair artifacts (created by diagnose-windows-sandbox-acl skill)
 .dsh-acl/
