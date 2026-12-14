@@ -7,29 +7,43 @@
      const { apiKey, overview } = mountShell({ activeNav: 'voices' });
 
    契约注意(勿动):
-     - axios 实例 baseURL='/api' + 请求 Bearer 注入 + 响应 401 清 key
-     - sessionStorage key 名 'ttsAdminKey'
+     - axios 实例 baseURL='/api' + withCredentials(cookie 会话) + 响应 401 清会话
+     - 会话凭证是服务端下发的 HttpOnly cookie 'ttshub_session',
+       JS 只能看到 'ttshub_sess=1' 这个在线标记
      - window.admin 上原有方法名与行为
-     - login() 走 GET /admin/overview 验证
+     - login() 走 GET /me 验证
    视觉改造:TTSHub 悬浮侧栏 / 移动端底部导航 / toast 视觉；icon() 为新增辅助(只增不减)。
 */
 (function () {
-    const KEY_STORAGE = 'ttsAdminKey';
+    // === 会话态:凭证在 HttpOnly cookie 里,JS 只读一个"是否在线"标记 ===
+    // 历史包袱说明:0.3.x 之前把 JWT 放 sessionStorage。sessionStorage 按标签页隔离,
+    // 门户/后台被新标签或应用内浏览器打开时读不到 → 表现为"每跳一个页面就要重新登录"。
+    // 现在凭证由服务端写入 HttpOnly cookie,导航时浏览器自动携带,JS 既不需要也不该碰它。
+    // ttshub_sess 是不含秘密的在线标记,只用于首帧判断;真伪由服务端对 ttshub_session 验签。
+    const PRESENCE_COOKIE = 'ttshub_sess';
+    const hasSession = () => document.cookie.split(';').some(s => s.trim() === PRESENCE_COOKIE + '=1');
+    const getKey = () => (hasSession() ? 'cookie' : '');
+    // 保留旧接口形状(各页面仍调用),但不再把凭证写进任何 JS 存储。
+    const setKey = () => {};
+    const clearKey = () => {
+        // 服务端清 cookie 才算真登出;失败也不能卡住 UI 跳转。
+        try {
+            fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+        } catch (e) {}
+    };
 
-    // === Key 持久化(sessionStorage,跨页面同标签页共享)===
-    const getKey = () => sessionStorage.getItem(KEY_STORAGE) || '';
-    const setKey = (k) => { if (k) sessionStorage.setItem(KEY_STORAGE, k); else sessionStorage.removeItem(KEY_STORAGE); };
-    const clearKey = () => sessionStorage.removeItem(KEY_STORAGE);
-
-    // === HTTP client(401 自动清 key,业务层 redirect 到登录)===  [契约:勿动]
-    const http = axios.create({ baseURL: '/api' });
-    http.interceptors.request.use(c => {
-        const k = getKey();
-        if (k) c.headers.Authorization = 'Bearer ' + k;
-        return c;
-    });
+    // === HTTP client(401 自动清会话,业务层 redirect 到登录)===  [契约:勿动]
+    // withCredentials:让 cookie 随 /api/* 一起发;不再注入 Authorization 头。
+    const http = axios.create({ baseURL: '/api', withCredentials: true });
+    // 有些 401 是业务语义而不是会话失效(典型:改密的「原密码不正确」)。
+    // 这类请求期间临时屏蔽 401 的统一登出处理,否则用户打错一次旧密码就被踢。
+    let suppress401 = 0;
+    const beginCredProtect = () => {
+        suppress401++;
+        return () => { suppress401 = Math.max(0, suppress401 - 1); };
+    };
     http.interceptors.response.use(r => r, err => {
-        if (err.response && err.response.status === 401) {
+        if (err.response && err.response.status === 401 && suppress401 === 0) {
             clearKey();
             // 会话失效(JWT 过期/被吊销)统一回登录页,避免页面停在"加载失败"状态。
             // 登录页自身的 401(密码错误)不跳转,由表单处理。
@@ -270,7 +284,8 @@
     // === Login helper(login 页用)===
     // STAGE5:改为账号密码登录 POST /api/auth/login -> {token, is_admin, name}
     //   - 账号未设密时后端 200 {need_setup_password:true},不签发凭证 -> 原样返回给页面处理
-    //   - 成功则把 JWT 存入同一凭证槽(401 拦截器与 Bearer 注入逻辑不变)
+    //   - 成功:服务端已在响应里 Set-Cookie(ttshub_session HttpOnly + ttshub_sess 标记),
+    //     前端**不再保存 token**,直接跳转即可。
     const login = async (name, password) => {
         const r = await http.post('/auth/login', {
             name: String(name || '').trim(),
@@ -279,14 +294,13 @@
         const data = r.data || {};
         if (data.need_setup_password) return data;
         if (!data.token) throw new Error('登录响应缺少 token');
-        setKey(data.token);
         return data;
     };
 
     // 暴露(原有方法全部保留,新增 icon 辅助)
     window.admin = {
-        http, getKey, setKey, clearKey,
-        // 旧命名兼容：凭证槽 Cred / Key 两套别名指向同一存储
+        http, getKey, setKey, clearKey, hasSession, beginCredProtect,
+        // 旧命名兼容：凭证槽 Cred / Key 两套别名指向同一会话状态
         getCred: getKey, setCred: setKey, clearCred: clearKey,
         toast, dismissToast,
         mountShell, login, setCorsConfigured,

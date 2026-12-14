@@ -10,7 +10,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/volcano-tts/tts-api/setting"
 	"github.com/volcano-tts/tts-api/store"
@@ -78,12 +80,135 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(auth[len(prefix):])
 }
 
+// ---- Cookie 会话(前端凭证载体) ----
+//
+// 为什么要有 cookie:sessionStorage 按**标签页**隔离,门户/后台被应用内浏览器或
+// 新标签打开时读不到凭证,表现为"每跳一个页面就要重新登录"。改为 HttpOnly cookie 后,
+// 凭证随每一次导航自动发送,JS 既不需要也读不到它。
+//
+// 为什么还要一个可读的 ttshub_sess:Cookie 是 HttpOnly 的,JS 无法判断"我是不是已登录",
+// 页面首帧守卫只能靠异步请求 /api/me,会闪一下空壳。放一个不含任何秘密的在线标记,
+// 仅用于首帧判断;真伪仍由服务端对 ttshub_session 验签,伪造标记只会换来一次跳转。
+const (
+	SessionCookieName     = "ttshub_session"
+	SessionPresenceCookie = "ttshub_sess"
+)
+
+// isHTTPSRequest 判断当前请求是否走 HTTPS(含反代转发)。
+func isHTTPSRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// SetSessionCookie 写入会话 cookie 与在线标记;maxAge 秒,<=0 用 JWT 有效期。
+func SetSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+	if maxAge <= 0 {
+		maxAge = int(JWTTTL / time.Second)
+	}
+	secure := isHTTPSRequest(r)
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionPresenceCookie,
+		Value:    "1",
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: false,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ClearSessionCookie 清除会话 cookie 与在线标记。
+func ClearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	secure := isHTTPSRequest(r)
+	for _, n := range []string{SessionCookieName, SessionPresenceCookie} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     n,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: n == SessionCookieName,
+			Secure:   secure,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+}
+
+// sessionTokenOf 取本次请求的会话凭证:优先 Authorization 头,其次 cookie。
+// 头优先是有意的——脚本/CLI 带 Bearer 时行为与改造前完全一致。
+func sessionTokenOf(r *http.Request) string {
+	if t := bearerToken(r); t != "" {
+		return t
+	}
+	if c, err := r.Cookie(SessionCookieName); err == nil {
+		return strings.TrimSpace(c.Value)
+	}
+	return ""
+}
+
+// cookieAuthCSRFSafe 判断"凭 cookie 鉴权的写请求"是否同源。
+//
+// cookie 会随跨站请求自动携带,所以写操作必须验来源。两道判据:
+//   - Origin 存在(浏览器对跨站写请求一定会带):必须与 Host 同源
+//   - Origin 缺失时看 Sec-Fetch-Site:只放行 same-origin / same-site / none
+//
+// 两者都缺失(老客户端、非浏览器)时放行:这类请求本来就不带 cookie。
+func cookieAuthCSRFSafe(r *http.Request) bool {
+	if origin := r.Header.Get("Origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil {
+			return false
+		}
+		return strings.EqualFold(u.Host, r.Host)
+	}
+	if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" {
+		switch sf {
+		case "same-origin", "same-site", "none":
+			return true
+		}
+		return false
+	}
+	return true
+}
+
+// isSafeMethod 只读方法不需要 CSRF 校验。
+func isSafeMethod(m string) bool {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	return false
+}
+
+// csrfBlocked 在"凭 cookie 鉴权的写请求"上做来源校验。
+func csrfBlocked(w http.ResponseWriter, r *http.Request) bool {
+	if isSafeMethod(r.Method) || bearerToken(r) != "" {
+		return false
+	}
+	if cookieAuthCSRFSafe(r) {
+		return false
+	}
+	log.Printf("[session_auth] 拒绝跨站写请求 - 路径=%s Origin=%s Host=%s", r.URL.Path, r.Header.Get("Origin"), r.Host)
+	SendJSONError(w, http.StatusForbidden, "cross-site request rejected", "authentication_error", "csrf_rejected")
+	return true
+}
+
 // resolveSession 校验 JWT 并回查数据库状态,返回会话身份。
 // 失败时返回 (nil, HTTP 状态, 错误码)。
 //
 // 校验链:JWT 可解析 → user 存在 → status=1 → token_version 匹配(改密踢旧,D9)。
 func resolveSession(r *http.Request) (*SessionCaller, int, string) {
-	raw := bearerToken(r)
+	raw := sessionTokenOf(r)
 	if raw == "" {
 		return nil, http.StatusUnauthorized, SessionCodeRequired
 	}
@@ -139,12 +264,21 @@ func denySession(w http.ResponseWriter, r *http.Request, status int, code, messa
 	SendJSONError(w, status, message, "authentication_error", code)
 }
 
+// AuthenticateSession 是 resolveSession 的导出形态,供 router 在**服务端**判定
+// "这次页面导航到底有没有有效会话",从而直接 302,不必把空壳 HTML 发给浏览器再靠 JS 跳。
+func AuthenticateSession(r *http.Request) (*SessionCaller, int, string) {
+	return resolveSession(r)
+}
+
 // ValidateSession 是 /api/me/* 的鉴权中间件:**只接受 JWT**。
 // admin_key 在此不可用(决策 #14);admin 的 JWT 可用(决策 D28)。
 func ValidateSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if csrfBlocked(w, r) {
 			return
 		}
 		sc, status, code := resolveSession(r)
@@ -169,8 +303,11 @@ func RequireAdminOrJWT(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if csrfBlocked(w, r) {
+			return
+		}
 
-		if raw := bearerToken(r); raw != "" {
+		if raw := sessionTokenOf(r); raw != "" {
 			if _, err := ParseSessionToken(raw); err == nil {
 				// 是合法 JWT → 走会话线
 				sc, status, code := resolveSession(r)

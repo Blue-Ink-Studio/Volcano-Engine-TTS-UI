@@ -514,11 +514,28 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	loginReset(name, ip)
 	log.Printf("[auth] 登录成功 user_id=%d name=%q is_admin=%v", u.ID, u.Name, u.IsAdmin)
+	// 会话凭证同时下发到 HttpOnly cookie:前端不再保存 token,
+	// 新标签 / 应用内浏览器 / 任意页面导航都由浏览器自动带上。
+	middleware.SetSessionCookie(w, r, tok, 0)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":    tok,
 		"is_admin": u.IsAdmin,
 		"name":     u.Name,
 	})
+}
+
+// LogoutHandler POST /api/auth/logout
+//
+// 只做一件事:清掉会话 cookie。JWT 本身无状态,服务端没有可吊销的会话表,
+// 真正"踢人"要靠 token_version(改密),这里不清 DB。
+// 不需要鉴权:没登录的人调它也只是收到两个过期的空 cookie。
+func LogoutHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	middleware.ClearSessionCookie(w, r)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // denyLogin 写统一的"凭证无效"响应 —— 所有失败原因共用同一 message,

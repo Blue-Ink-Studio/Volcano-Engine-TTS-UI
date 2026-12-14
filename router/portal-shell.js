@@ -18,8 +18,8 @@
     // 置回 true 可在没有后端时用桩数据调试(形状严格照 §8,只替换 axios adapter)。
     const USE_MOCK = false;
 
-    // sessionStorage 键名与 admin-shell.js 完全一致(§15 storageKey: 'ttsAdminKey',不改)
-    const KEY_STORAGE = 'ttsAdminKey';
+    // 会话状态与 admin-shell.js 共用同一份(cookie)。JS 只拿到 'cookie' 标记,
+    // 真实 JWT 在 HttpOnly cookie 里,页面代码永远读不到,也不该读。
     const admin = window.admin;
     if (!admin) {
         console.error('[portal-shell] 必须先加载 /dashboard/admin-shell.js');
@@ -48,12 +48,12 @@
         return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     };
 
-    // 槽内值是不是 admin_key(门户接口只认 JWT;#14)
-    // 判据:JWT 恒为三段 `xxx.yyy.zzz`(header.payload.signature);
-    // admin_key 默认前缀 `sk-`,不满足三段结构。宁可多跳一次登录页,也不让门户静默 401。
+    // 兼容旧调用:账号密码登录后凭证在 cookie 里,不存在 admin_key 混用的场景了。
+    // 保留函数形状,给 portal.html 的 init 判断用;'cookie' 标记不算 admin_key。
     const isAdminKey = (cred) => {
-        const c = (cred === undefined || cred === null) ? (sessionStorage.getItem(KEY_STORAGE) || '') : String(cred);
+        const c = (cred === undefined || cred === null) ? admin.getCred() : String(cred);
         if (!c) return false;
+        if (c === 'cookie') return false;
         if (c.split('.').length === 3) return false;
         return true;
     };
@@ -66,17 +66,10 @@
 
     // ===== 「401 保留凭证」保护 =====
     // 场景:改密接口(POST /api/me/password)在「原密码不正确」时按 §8 返 401 invalid_credentials,
-    // 而 admin-shell.js 的 401 拦截器会清掉共享凭证槽 —— 用户只是打错一次旧密码就被登出。
-    // 做法:调用方在请求前 beginCredProtect(),本模块在 401 后把槽值原样写回;
+    // 而 401 拦截器会统一清会话 —— 用户只是打错一次旧密码就被登出。
+    // 做法:调用方在请求前 beginCredProtect(),该请求期间的 401 不做登出处理;
     // 真正的会话失效(session_revoked / session_invalid)由调用方按 code 判定后自行 logout。
-    let protectCred = null;
-    const beginCredProtect = () => {
-        protectCred = admin.getCred();
-        return () => {
-            if (protectCred) admin.setCred(protectCred);
-            protectCred = null;
-        };
-    };
+    const beginCredProtect = () => admin.beginCredProtect();
 
     // ===== 门户侧边栏 =====
     // 注入点 <aside id="portal-sidebar"></aside>(§16.2 指定的命名)

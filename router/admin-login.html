@@ -100,9 +100,13 @@
             }
 
             // 已有可用会话则直接去目标页（不再一律回 /dashboard）
+            // 用 /me 而非 /admin/overview 判定:普通用户没有管理权限,
+            // 拿 /admin/overview 会 403 并被误判成"没登录",白白清掉有效会话。
             if (getKey()) {
-                http.get('/admin/overview').then(() => {
-                    location.replace(afterLogin);
+                http.get('/me').then((r) => {
+                    const isAdmin = !!(r.data && r.data.is_admin);
+                    // 非管理员没有显式目标时进门户——他本来也进不去后台
+                    location.replace(safeNext || (isAdmin ? '/dashboard' : '/portal'));
                 }).catch(() => { clearKey(); });
             }
 

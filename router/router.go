@@ -3,6 +3,7 @@ package router
 import (
 	_ "embed"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/gorilla/mux"
@@ -269,6 +270,8 @@ func Setup() *mux.Router {
 	r.HandleFunc("/api/auth/register-status", controller.RegisterStatusHandler).Methods("GET")
 	r.HandleFunc("/api/auth/register", controller.RegisterHandler).Methods("POST")
 	r.HandleFunc("/api/auth/login", controller.LoginHandler).Methods("POST")
+	// 登出只清 cookie,不需要凭证——没登录的人调它也只是收到过期空 cookie。
+	r.HandleFunc("/api/auth/logout", controller.LogoutHandler).Methods("POST")
 	// setup-password 的通道校验(本机 socket peer 或 admin_key)在 handler 内完成,
 	// 因此这里**不套** ValidateSession —— 目标用户此刻还没有可用凭证(决策 D23/D32)。
 	r.HandleFunc("/api/auth/setup-password", controller.SetupPasswordHandler).Methods("POST")
@@ -342,6 +345,17 @@ func htmlAwareAdmin(html http.Handler) http.Handler {
 	guarded := middleware.RequireAdminOrJWT(html)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if acceptsHTML(r.Header.Get("Accept")) {
+			// 浏览器导航:凭 cookie 在服务端直接判定,失效就 302 去登录页。
+			// 改造前这里无条件放行 HTML,再由页面里的 JS 守卫跳转 —— 用户会先看到空壳。
+			if sc, _, _ := middleware.AuthenticateSession(r); sc == nil {
+				target := r.URL.RequestURI()
+				http.Redirect(w, r, "/login?next="+url.QueryEscape(target), http.StatusFound)
+				return
+			} else if !sc.IsAdmin {
+				// 有会话但不是管理员:后台进不去,去门户
+				http.Redirect(w, r, "/portal", http.StatusFound)
+				return
+			}
 			html.ServeHTTP(w, r)
 			return
 		}
