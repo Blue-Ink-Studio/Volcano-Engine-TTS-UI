@@ -112,7 +112,7 @@ env 仍可作为 fallback 读(老用户兼容),但**新用户应通过 WebUI 配
 |---|---|
 | 仪表盘 | 进程状态 / 内存 / 启动时长 / 配置检查 |
 | 音色管理 | CRUD 音色: 名称 / speaker / 资源 ID / 模型 / 语言 / 启用 / 描述 |
-| 设置 | 全局设置: 客户端 Key / 默认资源 ID / 格式 / 采样率 / 子模型 / CORS(admin_key 已移除,密码找回见运维段) |
+| 设置 | 全局设置: 上游 API Key / 默认资源 ID / 格式 / 采样率 / 子模型 / CORS(访问鉴权卡片已移除,密码重置见「重置超级管理员密码」) |
 | 渠道管理 | 多渠道 CRUD: 凭证 / 支持的音色 / 优先级 / 权重 / 启用 / 渠道分组(`channel_group`) |
 | CORS | 白名单 (逗号分隔) 或 `*` 模式 |
 | 退出 | 清除 session |
@@ -132,6 +132,45 @@ env 仍可作为 fallback 读(老用户兼容),但**新用户应通过 WebUI 配
 > ⚠️ **必须按 `code` 分支,不要按 HTTP 状态码分支**:`no_channel` 与 `db_not_ready`
 > **同为 503** 但语义完全不同。完整错误码总表见
 > [docs/STAGE4_PORTAL_BILLING_PLAN.md](docs/STAGE4_PORTAL_BILLING_PLAN.md) §17 / §17.1。
+
+## 重置超级管理员(owner)密码
+
+管理入口只有「账号 + JWT」,**没有任何万能口令**(v0.3.2 起 `admin_key` 已移除)。
+owner 忘记密码时,只能**到服务器本机**执行运维子命令直接改库:
+
+```bash
+# 1) 看有哪些账号、谁还没设密码
+./tts-api list-users --db /data/tts.db
+
+# 2) 重置为指定密码
+./tts-api reset-password --user owner --password '你的新密码'
+
+# 3) 或者不传密码:生成 16 位随机口令,只打印这一次
+./tts-api reset-password --user owner
+```
+
+Docker 部署(容器名按 `docker-compose.yml` 实际值替换):
+
+```bash
+docker exec -it tts-api ./tts-api list-users --db /data/tts.db
+docker exec -it tts-api ./tts-api reset-password --user owner --password '你的新密码'
+```
+
+`--db` 省略时取 `TTS_DB_PATH` 环境变量,再省略则用当前目录的 `tts.db`;
+路径不存在会直接报错,不会在错目录里新建一个空库。
+
+**执行后会发生什么**
+
+- 密码哈希直接写入库(`bcrypt`),同时 `token_version + 1`
+- 该账号**此前签发的所有 JWT 立即失效**——所有设备上的旧登录态被踢,需要用新密码重新登录
+- 不影响其它账号,也不影响业务侧的 `/v1/audio/speech` 令牌
+
+**它为什么比 admin_key 安全**
+
+一次性、必须能登上机器、用完不留常驻凭证;不会被写进脚本、截图或日志长期复用,
+也不能绕过"改密即踢会话"这条链路。
+
+> 设置页不再提供任何密码重置或管理凭证的入口——这类操作只存在于本机命令行。
 
 ## API 端点
 
@@ -442,7 +481,7 @@ location /dashboard { auth_basic "admin"; auth_basic_user_file /etc/nginx/.htpas
 ### Docker
 
 ```bash
-# .env 至少含 TTS_ADMIN_KEY, 公网再加 OPENAI_TTS_API_KEY
+# 一般不需要业务 env:安装 token 从容器日志里取,业务配置走 WebUI
 docker compose up -d
 ```
 
@@ -451,7 +490,7 @@ docker compose up -d
 
 ### Linux Systemd
 
-参见 `v0.1.0 README`,**注意**:v0.2.0 启动前不需要 `EnvironmentFile` 含业务变量,只保留 `TTS_ADMIN_KEY`。
+只需要 `PORT` / `TTS_DB_PATH` 这类引导变量;`TTS_ADMIN_KEY` 已退役,不要再用。
 
 ## 架构
 

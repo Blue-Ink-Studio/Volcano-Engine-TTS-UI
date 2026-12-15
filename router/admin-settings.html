@@ -54,36 +54,12 @@
                         <div class="card-head">
                             <div>
                                 <div class="card-title">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-                                    访问鉴权
-                                </div>
-                                <div class="card-sub">客户端调用与管理后台的访问凭证</div>
-                            </div>
-                            <span class="pill pill-accent">敏感</span>
-                        </div>
-                        <div class="settings-note" style="margin-bottom: 20px;">业务接口使用 <code>/v1/audio/speech</code>，客户端凭据即下方 Key；管理后台只认账号登录（admin_key 已移除）。</div>
-                        <div class="field">
-                            <label>客户端 Key（只读）</label>
-                            <div class="input-static">{{ settings.auth_key || '(未设置)' }}</div>
-                            <div class="hint">该 Key 已停用自助轮换，如需更换请直接改库或重新初始化。</div>
-                        </div>
-                        <div class="field">
-                            <label>忘记 owner 密码怎么办</label>
-                            <div class="input-static" style="margin-bottom: 8px;">请在服务器本机执行 <code>tts-api reset-password --user &lt;用户名&gt;</code></div>
-                            <div class="hint">该命令直接改库并踢掉该账号全部旧会话，不需要任何长期口令；docker 部署用 <code>docker exec -it &lt;容器名&gt; ./tts-api reset-password --user owner</code>。</div>
-                        </div>
-                    </section>
-
-                    <section class="card">
-                        <div class="card-head">
-                            <div>
-                                <div class="card-title">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
                                     上游与默认路由
                                 </div>
                                 <div class="card-sub">未显式传参时，请求将使用这里的默认值</div>
                             </div>
-                            <span class="card-index">UPSTREAM / 02</span>
+                            <span class="card-index">UPSTREAM / 01</span>
                         </div>
                         <div class="field">
                             <label>当前火山 API Key</label>
