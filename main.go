@@ -42,7 +42,7 @@ func main() {
 		return
 	}
 
-	// 1) 加载引导环境变量(PORT / TTS_ADMIN_KEY / OPENAI_TTS_API_KEY 兜底)
+	// 1) 加载引导环境变量(PORT / TTS_DB_PATH 等;TTS_ADMIN_KEY 与 OPENAI_TTS_API_KEY 均已退役)
 	// 注: Auth.APIKeys 在 InitAllConfigs 里先读 env,后被 LoadRuntimeConfig 覆盖为 DB 值。
 	setting.InitAllConfigs()
 	metrics.Init()

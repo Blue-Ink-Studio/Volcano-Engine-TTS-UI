@@ -7,7 +7,7 @@
 // secret 来源与持久化见决策 X19 / X27:
 //   - 默认落在**与 DB 同目录**的 jwt_secret,避免 CWD 不同导致每次重启换 secret
 //     (那会让全体用户被动登出);
-//   - 可用 TTS_JWT_SECRET_PATH 覆盖路径(与 TTS_DB_PATH / TTS_ADMIN_KEY 前缀一致);
+//   - 可用 TTS_JWT_SECRET_PATH 覆盖路径(与 TTS_DB_PATH 前缀一致);
 //   - 文件为空或过短 → **fail-fast**,绝不静默重新生成。
 package middleware
 

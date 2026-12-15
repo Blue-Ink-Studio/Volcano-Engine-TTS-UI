@@ -216,22 +216,13 @@ var Server ServerConfig
 // 【并发】仅启动期被 InitRateLimiter 写一次,运行期只读,无并发问题,不加锁。
 var TrustedProxyHops int
 
-// SetupToken 是安装模式下的初始化凭证。
-//   - 若 TTS_ADMIN_KEY 环境变量非空,用其值(用户可复现,便于脚本化安装)
-//   - 若 TTS_ADMIN_KEY 为空,启动时随机生成 32 字节十六进制,
-//     打印到日志(/api/setup 提交时必须带这个 token)
+// SetupToken 是安装模式下的初始化凭证:**每次启动随机生成**,打印在启动日志里,
+// /api/setup 提交时必须带上它。没有 env 渠道,也没有任何持久化。
 //
 // 安装完成后,/api/setup 端点永久关闭,SetupToken 失去意义但保留在内存。
 //
 // 【并发】仅 setup 阶段使用,运行期不会再写,无并发问题,不加锁。
 var SetupToken string
-
-// SetupTokenSource 标记 SetupToken 的来源,便于日志区分。
-//
-//	"env"      = 来自 TTS_ADMIN_KEY
-//	"ephemeral"= 启动时随机生成(每次启动变)
-//	""         = 未设置
-var SetupTokenSource string
 
 // InitAllConfigs 集中初始化所有配置,启动期调用一次。
 func InitAllConfigs() {
@@ -507,10 +498,10 @@ func getEnvBool(name string, def bool) bool {
 
 // InitSetupToken 生成安装模式下的**一次性**初始化凭证。
 //
-// STAGE5(契约 D2/D3):**只随机生成,不再读 `TTS_ADMIN_KEY` 环境变量**。
+// 只随机生成,不读任何环境变量(历史 env 名 TTS_ADMIN_KEY 已彻底失效)。
 //
-// 为什么去掉 env 分支:env 渠道意味着"一个环境变量就能决定谁能完成安装"——
-// 在多用户体系落地后,安装凭证应当是**进程自己产生、只出现在启动日志里**的一次性秘密,
+// 为什么不要 env:env 渠道意味着"一个环境变量就能决定谁能完成安装"——
+// 安装凭证应当是**进程自己产生、只出现在启动日志里**的一次性秘密,
 // 而不是可以被部署脚本/镜像长期携带的静态值。
 func InitSetupToken() {
 	// 16 字节随机 = 32 字符 hex:够用且短,便于从日志里复制
@@ -519,11 +510,9 @@ func InitSetupToken() {
 		// 极端情况:随机源失败,降级为时间戳(不应发生)
 		log.Printf("[setup] 生成一次性 token 失败,使用时间戳: %v", err)
 		SetupToken = fmt.Sprintf("dev-%d", time.Now().UnixNano())
-		SetupTokenSource = "ephemeral"
 		return
 	}
 	SetupToken = hex.EncodeToString(b)
-	SetupTokenSource = "ephemeral"
 	log.Printf("[setup] 一次性安装 token(仅本次启动有效,从本行复制): %s", SetupToken)
 }
 
