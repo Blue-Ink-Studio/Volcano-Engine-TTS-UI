@@ -6,13 +6,13 @@ services:
     ports:
       - "${PORT:-8080}:8080"
     environment:
-      # 4 个启动引导 env(仅这 4 个必看)
-      # 业务配置(api_key/resource_id/speaker/格式...)通过 WebUI 设置,
-      # 存到 /data/tts.db 持久化
-      - TTS_ADMIN_KEY=${TTS_ADMIN_KEY:-}
+      # 启动引导 env 只有这几个:DB 路径 / 端口 / 代理跳数 / metrics 白名单。
+      # 业务配置(api_key/resource_id/speaker/格式...)通过 WebUI 设置,存到 /data/tts.db 持久化。
+      # 安装 token 不需要 env:首次启动由进程随机生成并打印在容器日志里
+      #   docker compose logs tts-api | grep '一次性安装 token'
+      # (TTS_ADMIN_KEY / OPENAI_TTS_API_KEY 均已退役,不要再配)
       - TTS_DB_PATH=/data/tts.db
       - PORT=8080
-      - OPENAI_TTS_API_KEY=${OPENAI_TTS_API_KEY:-}
       # 可选,装好后也可在 /dashboard 改
       - TRUSTED_PROXY_HOPS=${TRUSTED_PROXY_HOPS:-}
       # v0.3.0 新增(可选):根路径 /metrics 的内网 CIDR 白名单,逗号分隔。
