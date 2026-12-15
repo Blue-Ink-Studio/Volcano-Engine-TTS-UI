@@ -9,10 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/volcano-tts/tts-api/common"
 	"github.com/volcano-tts/tts-api/installer"
 	"github.com/volcano-tts/tts-api/middleware"
-	"github.com/volcano-tts/tts-api/setting"
 	"github.com/volcano-tts/tts-api/store"
 )
 
@@ -22,7 +20,6 @@ import (
 type SetupAPIState struct {
 	Store  *store.Store
 	DBPath string
-	Token  string
 }
 
 // 全局 setup 状态,在 main.go 启动时通过 SetSetupState 注入。
@@ -58,19 +55,18 @@ func SetupStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 // SetupPrefillHandler 与 prefillFromEnv 已在 STAGE5 **删除**。
 //
-// 原因(契约 §7):setup 只收 `{token, admin:{name,password}}`,不再有
+// 原因(契约 §7):setup 只收 `{admin:{name,password}}`,不再有
 // api_key / auth_key / 音色等需要预填的字段 —— 预填功能失去意义,
 // 而且它会继续把旧 env(BYTEDANCE_TTS_*)的形状暴露给前端,容易误导。
 // 路由侧的注册也一并移除(main/router)。
 
-// SetupRequestBody 是 POST /api/setup 的请求体(STAGE5 契约 §7)。
+// SetupRequestBody 是 POST /api/setup 的请求体。
 //
 // STAGE5 起 setup **只做一件事:注册超管账号**。
 // 渠道凭证 / 音色全部移出安装流程 —— 本系统是多渠道 hub,
 // 在建站阶段绑死一个上游 api_key + 音色是单渠道时代的遗产,建站后到
 // 渠道管理页动态添加即可。
 type SetupRequestBody struct {
-	Token string `json:"token"`
 	Admin struct {
 		Name     string `json:"name"`
 		Password string `json:"password"`
@@ -79,7 +75,7 @@ type SetupRequestBody struct {
 
 // SetupSubmitHandler POST /api/setup
 //
-// STAGE5 流程:校验 token → 校验超管用户名/口令 → **单事务**创建超管 + 写基础配置
+// 流程:校验超管用户名/口令 → **单事务**创建超管 + 写基础配置
 // → 写 lock → 切正常模式。必须在安装模式才接受;装完后永久 404。
 //
 // 不再设置 api_key / auth_key / voices —— 渠道建站后到渠道管理页添加(契约 §7)。
@@ -99,13 +95,6 @@ func SetupSubmitHandler(w http.ResponseWriter, r *http.Request) {
 	var body SetupRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		middleware.SendJSONError(w, http.StatusBadRequest, "invalid JSON body", "invalid_request_error", "bad_request")
-		return
-	}
-
-	// token 校验(常量时间比较防计时攻击)
-	if setting.SetupToken == "" || !secureEqualString(body.Token, setting.SetupToken) {
-		log.Printf("[setup] token 校验失败 - 客户端=%s", middleware.GetClientIP(r))
-		middleware.SendJSONError(w, http.StatusUnauthorized, "invalid setup token", "authentication_error", "invalid_token")
 		return
 	}
 
@@ -204,6 +193,3 @@ func SetupSubmitHandler(w http.ResponseWriter, r *http.Request) {
 // 旧的 setup 要求 api_key / auth_key / default_resource_id / default_speaker 四项必填,
 // 并要求至少 1 条音色 —— 那是"单渠道建站"的约束。STAGE5 把这些全部移出安装流程后,
 // 这两条校验不再有任何输入可校验(setup 只收超管账号)。
-
-// secureEqualString wraps common.SecureEqualString 保持向后兼容(原文件内已有调用)。
-func secureEqualString(a, b string) bool { return common.SecureEqualString(a, b) }

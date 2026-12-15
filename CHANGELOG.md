@@ -4,10 +4,10 @@
 
 ## [0.3.2] - 2026-12-14
 
-### 会话态改 HttpOnly Cookie · 移除 admin_key
+### 会话态改 HttpOnly Cookie · 移除 admin_key · 安装不再需要令牌
 
 > v0.3.1 的补丁版本，数据库 schema 保持 v7，无需迁移。
-> **破坏性变更**：`admin_key` 相关路由与配置项全部下线。
+> **破坏性变更**：`admin_key` 相关路由与配置项全部下线；`/api/setup` 不再接受 `token` 字段。
 
 #### 修复
 
@@ -35,6 +35,16 @@
 - `POST /api/auth/setup-password` 只剩「本机」一条通道（原先另一条是携带 admin_key）；
   本机判定收紧为「socket 对端是回环 **且** 无任何转发头」——
   同机反代（nginx/caddy/cloudflared）会带转发头，公网请求不再被误判成本机（403 而非 409）
+
+#### 移除（破坏性）
+
+- **安装令牌(`TTS_ADMIN_KEY` / 随机 token)彻底移除**：`/setup` 一次表单直接创建超管
+  - `/api/setup` 请求体不再有 `token` 字段，不再校验任何安装凭证
+  - 删除 `setting.InitSetupToken` / `setting.SetupToken` / 启动日志那行"一次性安装 token"
+  - 前端安装页从两步（令牌 → 超管）收敛为一步
+  - 理由：云服务器场景安装页只能从公网访问，"仅本机/内网"限制用不上；而 token 打在启动日志里
+    常被终端/日志面板吞掉。代价是安装窗口内任何能访问端口的人都能抢先建 owner，
+    缓解方式是"装完再放开公网 / 被抢注就删实例重建"。
 
 #### 新增
 

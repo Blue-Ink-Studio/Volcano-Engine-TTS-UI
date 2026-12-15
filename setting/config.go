@@ -1,8 +1,6 @@
 package setting
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -24,8 +22,7 @@ import (
 //     struct 整体赋值不是原子的,若 TTS 请求正在读,可能拿到半写状态。
 //   - 解决: 用 ttsMu(RWMutex)统一保护这些字段;读路径用 Get* 拿快照(RLock),
 //     写路径用 Set* 整体替换(Lock)。读多写少,RWMutex 读不互斥,不会显著拖慢热路径。
-//   - Server.Port / TrustedProxyHops / SetupToken 仅启动期写、运行期读,无并发修改,
-//     保持原样不加锁。
+//   - Server.Port / TrustedProxyHops 仅启动期写、运行期读,无并发修改,保持原样不加锁。
 var (
 	ttsMu      sync.RWMutex
 	ttsTimeout time.Duration = common.DefaultTimeout
@@ -216,20 +213,11 @@ var Server ServerConfig
 // 【并发】仅启动期被 InitRateLimiter 写一次,运行期只读,无并发问题,不加锁。
 var TrustedProxyHops int
 
-// SetupToken 是安装模式下的初始化凭证:**每次启动随机生成**,打印在启动日志里,
-// /api/setup 提交时必须带上它。没有 env 渠道,也没有任何持久化。
-//
-// 安装完成后,/api/setup 端点永久关闭,SetupToken 失去意义但保留在内存。
-//
-// 【并发】仅 setup 阶段使用,运行期不会再写,无并发问题,不加锁。
-var SetupToken string
-
 // InitAllConfigs 集中初始化所有配置,启动期调用一次。
 func InitAllConfigs() {
 	InitServerConfig()
 	InitAuthConfig()
 	InitCORSConfig()
-	InitSetupToken()
 	// InitTTSConfig 不再这里调 — 改为启动期从 store 加载(LoadRuntimeConfig)。
 }
 
@@ -494,26 +482,6 @@ func getEnvBool(name string, def bool) bool {
 		return def
 	}
 	return b
-}
-
-// InitSetupToken 生成安装模式下的**一次性**初始化凭证。
-//
-// 只随机生成,不读任何环境变量(历史 env 名 TTS_ADMIN_KEY 已彻底失效)。
-//
-// 为什么不要 env:env 渠道意味着"一个环境变量就能决定谁能完成安装"——
-// 安装凭证应当是**进程自己产生、只出现在启动日志里**的一次性秘密,
-// 而不是可以被部署脚本/镜像长期携带的静态值。
-func InitSetupToken() {
-	// 16 字节随机 = 32 字符 hex:够用且短,便于从日志里复制
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		// 极端情况:随机源失败,降级为时间戳(不应发生)
-		log.Printf("[setup] 生成一次性 token 失败,使用时间戳: %v", err)
-		SetupToken = fmt.Sprintf("dev-%d", time.Now().UnixNano())
-		return
-	}
-	SetupToken = hex.EncodeToString(b)
-	log.Printf("[setup] 一次性安装 token(仅本次启动有效,从本行复制): %s", SetupToken)
 }
 
 // CheckEnvironmentVariables —— STAGE6 已**删除**。

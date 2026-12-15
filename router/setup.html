@@ -153,17 +153,12 @@
                 </div>
                 <div class="setup-intro">
                     <div class="setup-eyebrow">WELCOME / 2026</div>
-                    <h2>两步完成<br>实例初始化。</h2>
+                    <h2>一步完成<br>实例初始化。</h2>
                     <p>安装只做一件事：创建超级管理员。渠道凭证与音色在装完后到「渠道管理」添加。</p>
                 </div>
                 <div class="steps" aria-label="安装进度">
-                    <div class="step" :class="{active: step===1, done: step>1}">
-                        <div class="step-num">{{ step > 1 ? '✓' : '01' }}</div>
-                        <div class="step-label">安装令牌</div>
-                    </div>
-                    <div class="step-line"></div>
-                    <div class="step" :class="{active: step===2}">
-                        <div class="step-num">02</div>
+                    <div class="step active">
+                        <div class="step-num">01</div>
                         <div class="step-label">超级管理员</div>
                     </div>
                 </div>
@@ -175,9 +170,9 @@
                     <div class="header-text">
                         <div class="eyebrow">Instance configuration</div>
                         <h1>首次安装</h1>
-                        <div class="sub">初始化 token 来自启动日志或环境变量 <code>TTS_ADMIN_KEY</code>。</div>
+                        <div class="sub">只为这台实例创建 owner 账号，装完立即用该账号登录。</div>
                     </div>
-                    <div class="setup-progress"><b>0{{ step }}</b> / 02</div>
+                    <div class="setup-progress"><b>01</b> / 01</div>
                 </header>
 
                 <div v-if="errorMsg" class="alert alert-danger" role="alert">
@@ -185,25 +180,7 @@
                     <div class="alert-body">{{ errorMsg }}</div>
                 </div>
 
-                <div v-show="step===1" class="card">
-                    <div class="card-head">
-                        <div>
-                            <div class="card-title">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-                                安装令牌
-                            </div>
-                            <div class="card-sub">用于确认你有权初始化这台实例。</div>
-                        </div>
-                        <span class="step-badge">STEP 01</span>
-                    </div>
-                    <div class="field">
-                        <label>初始化 Token <span class="req">*</span></label>
-                        <input type="password" v-model="form.token" placeholder="启动日志中的一次性 token，或 TTS_ADMIN_KEY" autocomplete="off">
-                        <div class="hint">公网部署建议设置环境变量 <code>TTS_ADMIN_KEY</code>；否则每次启动会重新生成，以启动日志为准。</div>
-                    </div>
-                </div>
-
-                <div v-show="step===2" class="card">
+                <div class="card">
                     <div class="card-head">
                         <div>
                             <div class="card-title">
@@ -212,7 +189,7 @@
                             </div>
                             <div class="card-sub">这是实例的 owner 账号，装完用它登录 <code>/dashboard</code>。</div>
                         </div>
-                        <span class="step-badge">STEP 02</span>
+                        <span class="step-badge">STEP 01</span>
                     </div>
                     <div class="field">
                         <label>管理员用户名 <span class="req">*</span></label>
@@ -233,12 +210,8 @@
                 </div>
 
                 <div class="actions">
-                    <button class="btn" @click="prev" :disabled="step===1 || submitting">← 上一步</button>
                     <div class="hint-text">装完后到 <code>/dashboard</code> 登录，再到「渠道」添加上游</div>
-                    <div style="display: flex; gap: 8px;">
-                        <button v-if="step < 2" class="btn btn-primary" @click="next">继续 →</button>
-                        <button v-else class="btn btn-primary" @click="submit" :disabled="submitting">{{ submitting ? '正在安装…' : '完成安装' }}</button>
-                    </div>
+                    <button class="btn btn-primary" @click="submit" :disabled="submitting">{{ submitting ? '正在安装…' : '完成安装' }}</button>
                 </div>
             </section>
         </main>
@@ -248,22 +221,9 @@
     const { createApp, ref } = Vue;
     createApp({
         setup() {
-            const step = ref(1);
-            const form = ref({ token: '', name: '', password: '', password2: '' });
+            const form = ref({ name: '', password: '', password2: '' });
             const errorMsg = ref('');
             const submitting = ref(false);
-
-            const next = () => {
-                errorMsg.value = '';
-                if (step.value === 1) {
-                    if (!form.value.token.trim()) {
-                        errorMsg.value = '请填写初始化 Token';
-                        return;
-                    }
-                }
-                step.value = Math.min(2, step.value + 1);
-            };
-            const prev = () => { errorMsg.value = ''; step.value = Math.max(1, step.value - 1); };
 
             const submit = async () => {
                 errorMsg.value = '';
@@ -275,7 +235,6 @@
                 submitting.value = true;
                 try {
                     const r = await axios.post('/api/setup', {
-                        token: form.value.token,
                         admin: { name: name, password: form.value.password },
                     });
                     window.location.href = r.data.redirect || '/login';
@@ -286,7 +245,7 @@
                 }
             };
 
-            return { step, form, errorMsg, submitting, next, prev, submit };
+            return { form, errorMsg, submitting, submit };
         },
     }).mount('#app');
     </script>
