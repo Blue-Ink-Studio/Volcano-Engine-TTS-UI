@@ -186,17 +186,13 @@ else
   fi
 
   if [ "$READY" = "1" ]; then
-    # --- 从日志取一次性安装 token ---
-    TOKEN="$(grep -oE '[0-9a-f]{32}' "$LOG" 2>/dev/null | head -1)"
-    if [ -n "$TOKEN" ]; then
-      ok "取到安装 token"
-    else
-      bad "未取到安装 token" "$(tail -20 "$LOG")"
-    fi
+    # --- setup 建超管(v0.3.1 起安装不再需要 token,请求体只收 admin)---
+    CODE="$(http POST /api/setup '{"admin":{"name":"boss","password":"verify123456"}}')"
+    if [ "$CODE" = "200" ]; then ok "setup 建超管(无安装令牌)"; else bad "setup 失败" "code=$CODE body=$(body)"; fi
 
-    # --- setup 建超管 ---
-    CODE="$(http POST /api/setup "{\"token\":\"$TOKEN\",\"admin\":{\"name\":\"boss\",\"password\":\"verify123456\"}}")"
-    if [ "$CODE" = "200" ]; then ok "setup 建超管"; else bad "setup 失败" "code=$CODE body=$(body)"; fi
+    # --- 装完 /setup 必须关停(重放安装 = 抢注)---
+    CODE="$(http POST /api/setup '{"admin":{"name":"boss2","password":"verify123456"}}')"
+    if [ "$CODE" = "404" ]; then ok "装完 /api/setup 返回 404"; else bad "装完 /api/setup 仍可访问" "code=$CODE"; fi
 
     # --- 登录 ---
     CODE="$(http POST /api/auth/login '{"name":"boss","password":"verify123456"}')"
