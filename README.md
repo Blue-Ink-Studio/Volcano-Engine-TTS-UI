@@ -10,7 +10,7 @@
 - **音色库**: 多 voice 动态路由,未知 / 禁用 voice 返回明确错误
 - **多格式输出**: mp3 / ogg_opus / pcm / wav (内部转 pcm + 本地拼头) / aac / flac
 - **鉴权 + 限流**: API Key 校验, IP 速率限制, 全局并发限制
-- **管理入口只有账号登录**(v0.3.2): 管理接口只认 owner/admin 的 JWT,业务调用 Key 无法访问管理接口;`admin_key` 已移除
+- **管理入口只有账号登录**(v0.3.1): 管理接口只认 owner/admin 的 JWT,业务调用 Key 无法访问管理接口;`admin_key` 已移除
 - **观测**: Prometheus 文本格式 + 服务状态, **默认无匿名监控端点**(v0.3.0 起)
   - `/healthz` 匿名存活探针(不含任何字段)· `/api/admin/metrics` 与 `/api/admin/health` 需鉴权
   - 根路径 `/metrics` 默认 404,需 `METRICS_ALLOW_CIDR` 内网白名单才注册
@@ -75,7 +75,7 @@ v0.3.0 新增(均可选):
 > 该 fail-fast 已删除(它会与"setup 只创建超管、渠道与凭证全部推迟到建站后"冲突,
 > 造成"装完重启即起不来"的死锁)。
 >
-> ⚠️ **v0.3.2 起 `admin_key` 已彻底移除**:管理接口只认账号 JWT,不存在任何长期万能口令。
+> ⚠️ **v0.3.1 起 `admin_key` 已彻底移除**:管理接口只认账号 JWT,不存在任何长期万能口令。
 > owner 忘密码时在**服务器本机**执行 `tts-api reset-password --user <用户名>`(直接改库 + 踢掉全部旧会话)。
 
 **所有业务配置**(`api_key` / `default_resource_id` / `default_speaker` / `default_format` / `sample_rate` / `model` / `model_type` / `explicit_language` / `enable_subtitle` / `timeout` / `cors_origins` / `cors_allow_all` / `trusted_proxy_hops`) — 全部在 `/dashboard` 设置,持久化到 SQLite。管理凭证不在这张表里:它只来自账号登录。
@@ -141,7 +141,7 @@ env 仍可作为 fallback 读(老用户兼容),但**新用户应通过 WebUI 配
 
 ## 重置超级管理员(owner)密码
 
-管理入口只有「账号 + JWT」,**没有任何万能口令**(v0.3.2 起 `admin_key` 已移除)。
+管理入口只有「账号 + JWT」,**没有任何万能口令**(v0.3.1 起 `admin_key` 已移除)。
 owner 忘记密码时,只能**到服务器本机**执行运维子命令直接改库:
 
 ```bash
@@ -439,7 +439,7 @@ chmod 600 /path/to/backup/*.db
         -H 'Content-Type: application/json' \
         -d '{"name":"default","password":"<强密码>"}'
    ```
-   远程场景没有第二条通道了(v0.3.2 移除了 `admin_key`),
+   远程场景没有第二条通道了(v0.3.1 移除了 `admin_key`),
    请在服务器本机执行 `tts-api reset-password --user default` 直接改库并踢掉旧会话。
    设密前,系统会自动把「自由注册」关闭并打 WARN 日志 —— 这是防止
    "空密码管理员 + 开放注册"这一攻击面组合。

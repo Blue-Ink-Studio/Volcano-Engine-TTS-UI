@@ -555,7 +555,7 @@ type authSetupPasswordReq struct {
 //
 // 通道:**只允许本机来源**(socket peer 为回环)。
 //
-// 历史上还允许带 admin_key 调用,v0.3.2 移除 admin_key 后一并去掉;
+// 历史上还允许带 admin_key 调用,v0.3.1 移除 admin_key 后一并去掉;
 // 现在给未设密账号设密只有两条路:本机这个端点,或 `tts-api reset-password`。
 //
 // 只允许给**未设密**的账号设密(X7):已设密 → 409 password_already_set。

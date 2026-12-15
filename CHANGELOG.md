@@ -2,28 +2,33 @@
 
 本项目的所有重要变更都记录在本文档。版本号遵循 [SemVer](https://semver.org/)。
 
-## [Unreleased]
+## [0.3.1] - 2026-12-15
 
-### 充值码补全管理端页面(§8.3 前端)
+> v0.3.0 之后的第一个正式版：**18 个提交**，数据库 schema 保持 v7，无需迁移。
+> **破坏性变更**：`admin_key` 全部下线；`/api/setup` 不再接受 `token`；凭证从 JS 可读存储搬到
+> HttpOnly Cookie —— 已登录用户升级后需要重新登录一次。
+> ⚠️ 若从 v0.2.x 直接升级，请先读 [v0.3.0 的升级说明](#030---2026-11-22)。
 
-> 后端接口自 0.3.0 起已就绪，本期补上界面与两个派生字段，schema 不变（仍为 v7）。
+### 界面：后台整体重做
 
-- **新增 `GET /dashboard/redemptions`**：管理端充值码页面（侧栏「充值码」）。
+- **前端 UI 全面重做**：对齐 STAGE5/6 后端契约
+  - 登录页重做（账号密码 + 首次设密流程）；新增路由守卫，未登录不再先渲染空壳页面再跳转
+  - 移动端：抽屉式侧栏、卡片式列表、行内操作收进图标菜单
+  - 音色按 **id** 而不是 **name** 寻址（同名音色可跨渠道共存后，`name` 不再唯一）
+  - 渠道内音色管理 + `GET /api/admin/providers` 动态填充 provider 下拉 + 渠道级默认音色 `default_voice`
+  - 移除全局「默认音色」表单项（同名音色可属不同渠道，全局值无法定位到唯一行）；用户页 `role` 改下拉
+  - 登录页 403 按 `error.code` 分流，不再把限流、未激活一律说成「账号被禁用」
+- **新增 `GET /dashboard/redemptions` 充值码页面**（侧栏「充值码」，对应 §8.3 前端；后端接口自 0.3.0 已就绪）
   - 页头统计：总码数 / 未使用 / 已使用 / **未兑现面额**（未使用码面额合计，即尚未兑现的负债）
   - 批量生成弹窗：面额 + 数量（1~1000）+ 备注；生成结果一次性列出明文码，支持「复制全部 / 下载 CSV」
-  - 列表：码（等宽加字距）、面额、状态、兑换人、兑换时间、备注、创建时间；按 全部 / 未使用 / 已使用 筛选 + 分页
+  - 列表：码、面额、状态、兑换人、兑换时间、备注、创建时间；按 全部 / 未使用 / 已使用 筛选 + 分页
   - 「复制本页未使用」一键取出当前页仍可分发的码，便于批量外发
-- **`GET /api/admin/redemptions` 新增字段**（向后兼容，纯增量）：
-  - `items[].used_by_name`：兑换者用户名（`LEFT JOIN users`，未使用或用户已删除为 `null`）
-  - `stats`：`{total, unused, used, unused_quota}` 聚合快照，供页头卡片使用
-- 旧路径 `GET /admin/redemptions` → 301 `/dashboard/redemptions`
+  - 旧路径 `GET /admin/redemptions` → 301 `/dashboard/redemptions`
+  - **`GET /api/admin/redemptions` 纯增量字段**：`items[].used_by_name`（`LEFT JOIN users`，
+    未使用或用户已删除为 `null`）、`stats{total,unused,used,unused_quota}` 聚合快照；
+    统计失败只记日志、退化为零值，不阻断列表
 
-## [0.3.2] - 2026-12-14
-
-### 会话态改 HttpOnly Cookie · 移除 admin_key · 安装不再需要令牌
-
-> v0.3.1 的补丁版本，数据库 schema 保持 v7，无需迁移。
-> **破坏性变更**：`admin_key` 相关路由与配置项全部下线；`/api/setup` 不再接受 `token` 字段。
+### 会话与鉴权
 
 #### 修复
 
@@ -50,13 +55,10 @@
   - 旧库 `settings.admin_key` 行不再被读取；可自行删除该行，不影响启动
 - `POST /api/auth/setup-password` 只剩「本机」一条通道（原先另一条是携带 admin_key）；
   本机判定收紧为「socket 对端是回环 **且** 无任何转发头」——
-  同机反代（nginx/caddy/cloudflared）会带转发头，公网请求不再被误判成本机（403 而非 409）
-
-#### 移除（破坏性）
-
-- **安装令牌(`TTS_ADMIN_KEY` / 随机 token)彻底移除**：`/setup` 一次表单直接创建超管
+  同机反代（nginx/caddy/cloudflared）会带转发头，公网请求不再被误判成本机（返回 403 而非 409）
+- **安装令牌（`TTS_ADMIN_KEY` / 随机 token）彻底移除**：`/setup` 一次表单直接创建超管
   - `/api/setup` 请求体不再有 `token` 字段，不再校验任何安装凭证
-  - 删除 `setting.InitSetupToken` / `setting.SetupToken` / 启动日志那行"一次性安装 token"
+  - 删除 `setting.InitSetupToken` / `setting.SetupToken` / 启动日志里那行"一次性安装 token"
   - 前端安装页从两步（令牌 → 超管）收敛为一步
   - 理由：云服务器场景安装页只能从公网访问，"仅本机/内网"限制用不上；而 token 打在启动日志里
     常被终端/日志面板吞掉。代价是安装窗口内任何能访问端口的人都能抢先建 owner，
@@ -70,23 +72,6 @@
   - `list-users`：列出 id / 名称 / 角色 / 状态 / 是否已设密 / 令牌版本
   - `help`：用法与 docker 示例
   - docker 用法：`docker exec -it <容器名> ./tts-api reset-password --user owner`
-
-## [0.3.1] - 2026-12-12
-
-### 前端 UI 重做 · Go 1.26.11 · 发版流程加固
-
-> v0.3.0 的补丁版本。**无新增破坏性变更**，数据库 schema 保持 v7。
-> ⚠️ 若从 v0.2.x 直接升级，请先读 [v0.3.0 的升级说明](#030---2026-11-22)。
-
-#### 新增
-
-- **前端 UI 全面重做**：对齐 STAGE5/6 后端契约
-  - 登录页重做（账号密码 + 首次设密流程）
-  - 路由守卫：未登录自动跳登录页，避免闪现空壳
-  - 移动端布局：抽屉侧栏、卡片式列表、图标化操作菜单
-  - 音色管理按 **id** 寻址（同名音色可跨渠道共存后，`name` 不再唯一）
-  - 渠道内音色管理 + provider 下拉动态加载（`GET /api/admin/providers`）
-  - 渠道级默认音色 `default_voice`
 - **`scripts/release-verify.sh`**：发版前本地验收脚本（27 项检查）
   - 静态检查（build / vet / gofmt 零容忍）
   - 单元测试 + 版本号注入验证
@@ -94,30 +79,31 @@
   - Docker 镜像构建与版本号校验（可选）
   - **发版前置检查**：能否打 tag / 工作区是否干净
 
-#### 变更
+### 依赖与工程
 
-- **Go toolchain 升级至 1.26.11**：清除可达的 stdlib 安全漏洞
-  （`GO-2026-6859` net/http、`GO-2026-6809` crypto/x509）。
-  Dockerfile 基础镜像同步升级为 `golang:1.26.11-alpine`。
-
-#### 修复
-
+- **Go toolchain 1.26.11 → 1.26.12**：1.26.11 自身被 govulncheck 扫出三个可达的 stdlib 漏洞
+  （`GO-2026-7052`、`GO-2026-7051` IDNA CPU、`GO-2026-7049` HTTPS proxy 连接池），
+  均 fixed in 1.26.12；现在可达漏洞为 0。Dockerfile 基础镜像同步升级为 `golang:1.26.12-alpine`。
 - **Docker 镜像版本号注入加固**（发版流水线）：
   - `git describe` 失败时不再静默写入空串（空 VERSION 会让镜像标签与 label 全部退化）
-  - **新增 tag 与代码一致性校验**：若当前 commit 没有 tag 指向它
-    （describe 带 `-g<hash>` 或 `-dirty`），构建**直接失败** ——
-    避免产出"标签说 0.3.x、内容却是另一份代码"的镜像
-  - 镜像 label / 镜像 tag / 二进制内 VERSION 三者口径统一
-- **Dockerfile `ARG` 空值兜底**：`${VERSION:-dev}`，避免传空串时把版本号写成空
-- **管理端侧边栏版本号**：改为异步回填 —— 此前 `mountShell` 拿到的是页面数据
-  到达前的空快照（`slot.outerHTML` 一次性写 HTML），导致侧边栏版本号恒为占位文案
+  - **tag 与代码一致性校验**：若当前 commit 没有 tag 指向它（describe 带 `-g<hash>` 或 `-dirty`），
+    构建**直接失败** —— 避免产出"标签说 0.3.x、内容却是另一份代码"的镜像
+  - 镜像 label / 镜像 tag / 二进制内 VERSION 三者口径统一；`ARG` 空值兜底 `${VERSION:-dev}`
+- **`docker-compose.yml` 清理**：去掉已退役的 `TTS_ADMIN_KEY`、`OPENAI_TTS_API_KEY` 传参，
+  环境变量只剩 DB 路径、端口、代理跳数、metrics 白名单四项。
+- **仓库卫生**：`.gitignore` 补 `jwt_secret` 与 `.tts-fresh/` 等本地运行目录。
+  此前有一次误提交把测试实例的 JWT secret 带进了历史，已用 amend 重写并强制推送清理，远端历史搜不到该值。
+- **管理端侧边栏版本号**：改为异步回填 —— 此前 `mountShell` 拿到的是页面数据到达前的空快照
+  （`slot.outerHTML` 一次性写 HTML），导致侧边栏版本号恒为占位文案。
+- **文档**：README 新增「重置超级管理员(owner)密码」章节、管理页面表补 `redemptions`；
+  CHANGELOG 按正式版合并重排（此前几个中间版本的草稿已并入本版）。
 
-#### 升级说明
+### 升级说明
 
-1. **无数据库迁移**：schema 仍是 v7，无需重建音色。
-2. 重新拉取镜像 `0.3.1`（或自行构建）即可。
-3. `go.mod` 要求 Go **1.26.11+**：本地开发需升级 toolchain，
-   或让 Go 自动下载（`GOTOOLCHAIN=auto`）。
+1. **无数据库迁移**：schema 仍是 v7，无需重建音色；`settings.admin_key` 行留着也不会被读取。
+2. 重新拉取镜像 `0.3.1`（或自行构建）即可；已登录用户需要重新登录一次。
+3. `go.mod` 要求 Go **1.26.12+**：本地开发需升级 toolchain，或让 Go 自动下载（`GOTOOLCHAIN=auto`）。
+4. 装了 `v0.3.1` 之前那个中间 tag 的实例：该 tag 已删除（本地 + 远端），请以本版为准重新拉取。
 
 ---
 

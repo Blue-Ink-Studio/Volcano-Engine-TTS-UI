@@ -409,7 +409,7 @@ func LoadRuntimeConfig(s Store) error {
 	// GetAuthAPIKeys() 只在安装模式的兜底分支里被使用。
 	SetAuthAPIKeys(nil)
 
-	// 管理凭证:v0.3.2 起**不存在独立管理凭证**。
+	// 管理凭证:v0.3.1 起**不存在独立管理凭证**。
 	// 管理接口只认账号 JWT;旧库里的 admin_key 行会被忽略(不再读取、不再生效),
 	// 需要时可以自行删掉该 settings 行,不影响启动。
 
@@ -503,7 +503,7 @@ func LogStartupSummary() {
 		log.Printf("业务鉴权: 检测到 %d 个全局 key(⚠️ 非预期状态,STAGE5 起不应再有)", len(authKeys))
 	}
 
-	// v0.3.2:admin_key 已移除,管理入口唯一凭证是账号 JWT。
+	// v0.3.1:admin_key 已移除,管理入口唯一凭证是账号 JWT。
 	log.Printf("管理凭证: 仅账号 + JWT(admin_key 已移除;忘密码用 tts-api reset-password)")
 
 	allowAll := GetCORSAllowAll()

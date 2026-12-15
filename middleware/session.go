@@ -2,7 +2,7 @@
 //
 // 与业务线(API Key)严格分离(文档 §6 / §6.1):
 //   - ValidateSession:只接受 JWT,服务 /api/me/*
-//   - RequireAdminOrJWT:只接受 admin JWT(v0.3.2 起 admin_key 已移除),服务 /api/admin/* 与 /dashboard*
+//   - RequireAdminOrJWT:只接受 admin JWT(v0.3.1 起 admin_key 已移除),服务 /api/admin/* 与 /dashboard*
 package middleware
 
 import (
@@ -291,7 +291,7 @@ func ValidateSession(next http.Handler) http.Handler {
 
 // RequireAdminOrJWT 是管理接口(/api/admin/*、/dashboard*)的统一鉴权层(决策 #16)。
 //
-// 判定顺序:只认 JWT(会话线)。**admin_key 旁路已在 v0.3.2 移除** ——
+// 判定顺序:只认 JWT(会话线)。**admin_key 旁路已在 v0.3.1 移除** ——
 // 那条路只在"运维手里有一把长期万能口令"时才有用,代价却是鉴权口径分裂:
 // 改密踢人(token_version)踢不掉它,审计也分不清是谁在操作。
 // 现在唯一的救援入口是本机的 `tts-api reset-password`(见 main_cli.go)。
@@ -349,7 +349,7 @@ func RequireOwnerForRequest(r *http.Request) bool {
 //
 // 同机反代(nginx / caddy / cloudflared 与 tts-api 跑在同一台机器)时,所有公网请求的
 // RemoteAddr 都是回环地址 —— 只看 RemoteAddr 会把"公网请求"误判成"本机"。
-// v0.3.2 起 admin_key 已移除,这个端点成了未设密账号的唯一入口,不能再留这个口子:
+// v0.3.1 起 admin_key 已移除,这个端点成了未设密账号的唯一入口,不能再留这个口子:
 // 只要出现任何转发类请求头,就一律按**非本机**处理(本地运维直接 curl 不会带这些头)。
 func IsLocalRequest(r *http.Request) bool {
 	for _, h := range []string{
