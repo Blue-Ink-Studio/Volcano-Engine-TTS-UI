@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TTSHub · 充值码管理</title>
+    <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
+    <link rel="stylesheet" href="/dashboard/admin.css">
+    <script>
+        // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
+        if (document.cookie.indexOf('ttshub_sess=1') < 0) location.replace('/dashboard/login?next=' + encodeURIComponent(location.pathname));
+    </script>
+</head>
+<body>
+    <div id="app">
+        <div class="app-shell">
+            <aside id="admin-sidebar"></aside>
+
+            <main class="main">
+                <header class="page-head">
+                    <div>
+                        <h1 class="page-title">充值码</h1>
+                        <p class="page-sub">16 位大写字母 + 数字 · 一次性使用 · 用户可在门户自助兑换入余额</p>
+                    </div>
+                    <div class="page-actions">
+                        <button class="btn btn-primary" @click="openGen">+ 批量生成</button>
+                    </div>
+                </header>
+
+                <div class="stat-grid">
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span class="stat-label">总码数</span>
+                            <span class="stat-icon">◈</span>
+                        </div>
+                        <div class="stat-value">{{ num(stats.total) }}</div>
+                        <div class="stat-foot">全部已生成的充值码</div>
+                    </div>
+                    <div class="stat-card accent">
+                        <div class="stat-top">
+                            <span class="stat-label">未使用</span>
+                            <span class="stat-icon">◇</span>
+                        </div>
+                        <div class="stat-value">{{ num(stats.unused) }}</div>
+                        <div class="stat-foot">可继续分发的码</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span class="stat-label">已使用</span>
+                            <span class="stat-icon success">✓</span>
+                        </div>
+                        <div class="stat-value">{{ num(stats.used) }}</div>
+                        <div class="stat-foot">已兑换并计入用户余额</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span class="stat-label">未兑现面额</span>
+                            <span class="stat-icon info">∑</span>
+                        </div>
+                        <div class="stat-value">{{ num(stats.unused_quota) }}</div>
+                        <div class="stat-foot">未使用码面额合计 · 尚未兑现的负债</div>
+                    </div>
+                </div>
+
+                <div class="data-card card-plain">
+                    <div class="toolbar">
+                        <div class="toolbar-left">
+                            <div class="seg">
+                                <button class="seg-btn" :class="{active: used === ''}" @click="setFilter('')">全部</button>
+                                <button class="seg-btn" :class="{active: used === '0'}" @click="setFilter('0')">未使用</button>
+                                <button class="seg-btn" :class="{active: used === '1'}" @click="setFilter('1')">已使用</button>
+                            </div>
+                        </div>
+                        <div class="toolbar-right">
+                            <button class="btn btn-sm" v-if="pageUnused.length" @click="copyCodes(pageUnused.map(i => i.code), '本页未使用码')">
+                                复制本页未使用（{{ pageUnused.length }}）
+                            </button>
+                            <span v-if="loaded">共 {{ total }} 条</span>
+                        </div>
+                    </div>
+
+                    <div v-if="actionErr" class="alert alert-danger" style="margin:14px;">
+                        <span class="alert-icon">⚠</span>
+                        <div class="alert-body">
+                            <div class="alert-title">操作失败</div>
+                            <div class="alert-desc">{{ actionErr }}</div>
+                        </div>
+                    </div>
+
+                    <table class="data-table" v-if="items.length">
+                        <thead>
+                            <tr>
+                                <th>充值码</th>
+                                <th>面额</th>
+                                <th>状态</th>
+                                <th>兑换人</th>
+                                <th>兑换时间</th>
+                                <th>备注</th>
+                                <th>创建时间</th>
+                                <th class="th-actions">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="r in items" :key="r.id">
+                                <td><span class="cell-mono code-cell">{{ r.code }}</span></td>
+                                <td data-label="面额"><span class="cell-mono">{{ num(r.quota) }}</span></td>
+                                <td data-label="状态">
+                                    <span class="pill" :class="r.used_by ? 'pill-mute' : 'pill-success'">
+                                        <span class="pill-dot"></span>{{ r.used_by ? '已使用' : '未使用' }}
+                                    </span>
+                                </td>
+                                <td data-label="兑换人">
+                                    <template v-if="r.used_by">
+                                        <div class="cell-name">{{ r.used_by_name || ('#' + r.used_by) }}</div>
+                                        <div class="cell-sub">#{{ r.used_by }}</div>
+                                    </template>
+                                    <span v-else class="text-mute">—</span>
+                                </td>
+                                <td data-label="兑换时间"><span class="text-mute">{{ r.used_at ? fmt(r.used_at) : '—' }}</span></td>
+                                <td data-label="备注"><span class="text-mute">{{ r.remark || '—' }}</span></td>
+                                <td data-label="创建时间"><span class="text-mute">{{ fmt(r.created_at) }}</span></td>
+                                <td class="th-actions">
+                                    <div class="td-actions">
+                                        <button class="btn btn-sm" @click="copyCodes([r.code], r.code)">复制</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div v-else-if="loaded" class="empty">
+                        <div class="empty-icon">◈</div>
+                        <div class="empty-title">{{ used === '' ? '还没有充值码' : (used === '0' ? '没有未使用的码' : '还没有码被兑换') }}</div>
+                        <div class="empty-desc">点「+ 批量生成」按同面额一次生成多张，生成后明文码只展示一次<br>分发后用户可在门户「充值码兑换」里自助入账</div>
+                        <button class="btn btn-primary" v-if="used === ''" @click="openGen">+ 批量生成</button>
+                    </div>
+
+                    <div class="pager" v-if="total > limit">
+                        <button class="btn btn-sm" :disabled="offset <= 0" @click="goPage(offset - limit)">← 上一页</button>
+                        <span class="pager-info">第 {{ offset + 1 }}-{{ Math.min(offset + limit, total) }} / 共 {{ total }} 条</span>
+                        <button class="btn btn-sm" :disabled="offset + limit >= total" @click="goPage(offset + limit)">下一页 →</button>
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <!-- 批量生成 + 结果 -->
+        <teleport to="body">
+            <transition name="modal">
+                <div v-if="showGen" class="modal-backdrop" @click.self="closeGen">
+                    <div class="modal" @click.stop>
+                        <div class="modal-head">
+                            <h2>{{ codes.length ? '生成结果' : '批量生成充值码' }}</h2>
+                            <button class="btn-icon" @click="closeGen" title="关闭" style="flex: 0; padding: 4px 10px;">×</button>
+                        </div>
+
+                        <!-- 表单 -->
+                        <div class="modal-body" v-if="!codes.length">
+                            <div class="field">
+                                <label>面额 quota <span class="req">*</span></label>
+                                <input v-model.number="form.quota" type="number" step="1" min="1" placeholder="如 100000">
+                                <div class="hint">兑换后直接加到用户余额（1 额度 ≈ 1 字符）。同一批码面额相同，需要不同面额请分多次生成。</div>
+                            </div>
+                            <div class="field">
+                                <label>数量 count <span class="req">*</span></label>
+                                <input v-model.number="form.count" type="number" step="1" min="1" max="1000" placeholder="1 ~ 1000">
+                                <div class="hint">单次上限 1000；整批在同一事务内生成，失败不会留半批。</div>
+                            </div>
+                            <div class="field">
+                                <label>备注 remark</label>
+                                <input v-model="form.remark" maxlength="120" placeholder="如 双十二活动 / 渠道 A / 工单 123">
+                                <div class="hint">写在码上便于事后区分批次，会出现在下方列表。</div>
+                            </div>
+                            <div v-if="genErr" class="alert alert-danger" style="margin-top: 14px;">
+                                <span class="alert-icon">⚠</span>
+                                <div class="alert-body">
+                                    <div class="alert-title">生成失败</div>
+                                    <div class="alert-desc">{{ genErr }}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 结果：明文码只在此刻出现一次 -->
+                        <div class="modal-body" v-else>
+                            <div class="alert alert-warning" style="margin-bottom:14px;">
+                                <span class="alert-icon">⚠</span>
+                                <div class="alert-body">
+                                    <div class="alert-title">明文码只在这里展示</div>
+                                    <div class="alert-desc">
+                                        关闭窗口后仍可在列表里看到码本身，但建议现在复制或下载留档。
+                                        共 {{ codes.length }} 张，面额 {{ num(genQuota) }}，合计 {{ num(codes.length * genQuota) }}。
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="code-grid">
+                                <span class="code-chip" v-for="c in codes" :key="c">{{ c }}</span>
+                            </div>
+                        </div>
+
+                        <div class="modal-foot">
+                            <template v-if="!codes.length">
+                                <button class="btn" @click="closeGen">取消</button>
+                                <button class="btn btn-primary" @click="submitGen" :disabled="submitting">
+                                    {{ submitting ? '生成中...' : '生成' }}
+                                </button>
+                            </template>
+                            <template v-else>
+                                <button class="btn" @click="download">下载 CSV</button>
+                                <button class="btn" @click="copyCodes(codes, '全部充值码')">复制全部</button>
+                                <button class="btn btn-primary" @click="closeGen">完成</button>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+        </teleport>
+    </div>
+
+    <script src="/dashboard/admin-shell.js"></script>
+    <script>
+    const { createApp, ref, computed, onMounted } = Vue;
+    const { http, getKey, toast, mountShell, formatStart } = window.admin;
+    const LIMIT = 20;
+
+    createApp({
+        setup() {
+            const overview = ref({});
+            const items = ref([]);
+            const total = ref(0);
+            const offset = ref(0);
+            const limit = LIMIT;
+            const loaded = ref(false);
+            const actionErr = ref('');
+            const used = ref('');
+            const stats = ref({ total: 0, unused: 0, used: 0, unused_quota: 0 });
+
+            const num = (v) => (v === null || v === undefined) ? '0' : Number(v).toLocaleString('zh-CN');
+            const fmt = (v) => formatStart(v);
+            const pageUnused = computed(() => items.value.filter(i => !i.used_by));
+
+            const load = async () => {
+                try {
+                    const r = await http.get('/admin/redemptions', {
+                        params: { limit, offset: offset.value, used: used.value },
+                    });
+                    items.value = r.data.items || [];
+                    total.value = r.data.total || 0;
+                    if (r.data.stats) stats.value = r.data.stats;
+                    actionErr.value = '';
+                } catch (e) {
+                    actionErr.value = '加载充值码失败: ' + (e.response?.data?.error?.message || e.message);
+                } finally { loaded.value = true; }
+            };
+            const loadOverview = async () => {
+                try { overview.value = (await http.get('/admin/overview')).data; } catch (e) { /* 非关键 */ }
+            };
+            const setFilter = (v) => { used.value = v; offset.value = 0; load(); };
+            const goPage = (o) => { offset.value = Math.max(0, o); load(); };
+            const reloadAll = () => { loadOverview(); load(); };
+
+            // ---- 剪贴板(https 与 http 都要能用)----
+            const copyCodes = async (list, label) => {
+                const text = (list || []).join('\n');
+                if (!text) return;
+                try {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        await navigator.clipboard.writeText(text);
+                    } else {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        ta.style.position = 'fixed';
+                        ta.style.opacity = '0';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        document.execCommand('copy');
+                        document.body.removeChild(ta);
+                    }
+                    toast('ok', `已复制${label ? ' ' + label : ''}（${(list || []).length} 条）`);
+                } catch (e) {
+                    toast('err', '复制失败，请手动选择文本');
+                }
+            };
+
+            // ---- 批量生成 ----
+            const showGen = ref(false);
+            const submitting = ref(false);
+            const genErr = ref('');
+            const codes = ref([]);
+            const genQuota = ref(0);
+            const form = ref({ quota: null, count: 10, remark: '' });
+
+            const openGen = () => {
+                form.value = { quota: null, count: 10, remark: '' };
+                codes.value = []; genErr.value = ''; genQuota.value = 0;
+                showGen.value = true;
+            };
+            const closeGen = () => {
+                showGen.value = false;
+                // 生成过就刷新列表与统计,保证页头卡片是最新的
+                if (codes.value.length) { codes.value = []; load(); }
+            };
+            const submitGen = async () => {
+                genErr.value = '';
+                const quota = Number(form.value.quota);
+                const count = Number(form.value.count);
+                if (!Number.isInteger(quota) || quota < 1) { genErr.value = '面额必须是不小于 1 的整数'; return; }
+                if (!Number.isInteger(count) || count < 1 || count > 1000) { genErr.value = '数量必须是 1 ~ 1000 的整数'; return; }
+                submitting.value = true;
+                try {
+                    const body = { quota, count };
+                    const remark = (form.value.remark || '').trim();
+                    if (remark) body.remark = remark;
+                    const r = await http.post('/admin/redemptions', body);
+                    codes.value = r.data.codes || [];
+                    genQuota.value = quota;
+                    toast('ok', `已生成 ${codes.value.length} 张充值码`);
+                } catch (e) {
+                    const code = e.response?.data?.error?.code;
+                    genErr.value = code === 'invalid_quota' ? '面额必须 ≥ 1（invalid_quota）'
+                        : code === 'invalid_count' ? '数量必须在 1 ~ 1000 之间（invalid_count）'
+                        : (e.response?.data?.error?.message || e.message);
+                } finally { submitting.value = false; }
+            };
+            const download = () => {
+                const rows = [['code', 'quota', 'remark']];
+                const remark = (form.value.remark || '').trim();
+                codes.value.forEach(c => rows.push([c, String(genQuota.value), remark]));
+                const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+                const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `ttshub-redemptions-${genQuota.value}-${codes.value.length}-${Date.now()}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            };
+
+            onMounted(() => {
+                if (!getKey()) { location.href = '/dashboard/login'; return; }
+                mountShell({
+                    activeNav: 'redemptions',
+                    overview: overview.value,
+                    onReload: reloadAll,
+                });
+                reloadAll();
+            });
+
+            return {
+                overview, items, total, offset, limit, loaded, actionErr, used, stats,
+                num, fmt, pageUnused, setFilter, goPage, load, reloadAll,
+                copyCodes, showGen, submitting, genErr, codes, genQuota, form,
+                openGen, closeGen, submitGen, download,
+            };
+        },
+    }).mount('#app');
+    </script>
+</body>
+</html>

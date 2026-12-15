@@ -270,6 +270,9 @@ Prometheus 文本格式。主要指标见 [观测 / Metrics](#观测--metrics)�
 |---|---|---|
 | `GET /dashboard` | 管理看板 | 需鉴权(浏览器请求返回页面外壳,数据走 API) |
 | `GET /dashboard/voices` | 音色管理 | 同上 |
+| `GET /dashboard/channels` | 渠道管理 | 同上 |
+| `GET /dashboard/users` | 用户管理 | 同上 |
+| `GET /dashboard/redemptions` | 充值码管理(批量生成 / 列表 / 复制下载) | 同上 |
 | `GET /dashboard/settings` | 全局设置 | 同上 |
 | `GET /dashboard/status` | 详细服务状态(健康 + 指标看板) | 同上 |
 | `GET /dashboard/login` | 登录页 | **公开**(否则无法登录) |

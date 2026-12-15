@@ -2,6 +2,22 @@
 
 本项目的所有重要变更都记录在本文档。版本号遵循 [SemVer](https://semver.org/)。
 
+## [Unreleased]
+
+### 充值码补全管理端页面(§8.3 前端)
+
+> 后端接口自 0.3.0 起已就绪，本期补上界面与两个派生字段，schema 不变（仍为 v7）。
+
+- **新增 `GET /dashboard/redemptions`**：管理端充值码页面（侧栏「充值码」）。
+  - 页头统计：总码数 / 未使用 / 已使用 / **未兑现面额**（未使用码面额合计，即尚未兑现的负债）
+  - 批量生成弹窗：面额 + 数量（1~1000）+ 备注；生成结果一次性列出明文码，支持「复制全部 / 下载 CSV」
+  - 列表：码（等宽加字距）、面额、状态、兑换人、兑换时间、备注、创建时间；按 全部 / 未使用 / 已使用 筛选 + 分页
+  - 「复制本页未使用」一键取出当前页仍可分发的码，便于批量外发
+- **`GET /api/admin/redemptions` 新增字段**（向后兼容，纯增量）：
+  - `items[].used_by_name`：兑换者用户名（`LEFT JOIN users`，未使用或用户已删除为 `null`）
+  - `stats`：`{total, unused, used, unused_quota}` 聚合快照，供页头卡片使用
+- 旧路径 `GET /admin/redemptions` → 301 `/dashboard/redemptions`
+
 ## [0.3.2] - 2026-12-14
 
 ### 会话态改 HttpOnly Cookie · 移除 admin_key · 安装不再需要令牌

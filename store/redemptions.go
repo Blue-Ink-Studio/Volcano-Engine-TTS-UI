@@ -13,13 +13,24 @@ import (
 // 一次性使用:used_by / used_at 非空即已兑换(决策 D20)。
 // 本期不做过期(无 expires_at,决策 #5)。
 type Redemption struct {
-	ID        int64   `json:"id"`
-	Code      string  `json:"code"`
-	Quota     int64   `json:"quota"`
-	UsedBy    *int64  `json:"used_by"` // NULL = 未使用
-	UsedAt    *string `json:"used_at"`
-	Remark    string  `json:"remark"`
-	CreatedAt string  `json:"created_at"`
+	ID     int64   `json:"id"`
+	Code   string  `json:"code"`
+	Quota  int64   `json:"quota"`
+	UsedBy *int64  `json:"used_by"` // NULL = 未使用
+	UsedAt *string `json:"used_at"`
+	// UsedByName 是兑换者用户名(LEFT JOIN users),未使用或用户已删除时为 nil。
+	// 只读派生字段,不落库。
+	UsedByName *string `json:"used_by_name"`
+	Remark     string  `json:"remark"`
+	CreatedAt  string  `json:"created_at"`
+}
+
+// RedemptionStats 是充值码的聚合快照(管理端页头统计用)。
+type RedemptionStats struct {
+	Total       int   `json:"total"`
+	Unused      int   `json:"unused"`
+	Used        int   `json:"used"`
+	UnusedQuota int64 `json:"unused_quota"` // 未兑换码的面额合计 = 尚未兑现的负债
 }
 
 // ErrRedeemCodeUsed 表示充值码已被兑换过(→ HTTP 409 code_used)。
@@ -201,8 +212,10 @@ func (s *Store) RedemptionList(used string, limit, offset int) ([]Redemption, in
 		return nil, 0, fmt.Errorf("store: redemption count: %w", err)
 	}
 
-	q := `SELECT id, code, quota, used_by, used_at, remark, created_at
-	      FROM redemptions` + where + ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	q := `SELECT r.id, r.code, r.quota, r.used_by, r.used_at, u.name, r.remark, r.created_at
+	      FROM redemptions r LEFT JOIN users u ON u.id = r.used_by` +
+		strings.Replace(where, "used_by", "r.used_by", 1) +
+		` ORDER BY r.id DESC LIMIT ? OFFSET ?`
 	rows, err := s.db.Query(q, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("store: redemption list: %w", err)
@@ -212,7 +225,8 @@ func (s *Store) RedemptionList(used string, limit, offset int) ([]Redemption, in
 	out := make([]Redemption, 0, limit)
 	for rows.Next() {
 		var r Redemption
-		if err := rows.Scan(&r.ID, &r.Code, &r.Quota, &r.UsedBy, &r.UsedAt, &r.Remark, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Code, &r.Quota, &r.UsedBy, &r.UsedAt,
+			&r.UsedByName, &r.Remark, &r.CreatedAt); err != nil {
 			return nil, 0, fmt.Errorf("store: redemption scan: %w", err)
 		}
 		out = append(out, r)
@@ -221,4 +235,19 @@ func (s *Store) RedemptionList(used string, limit, offset int) ([]Redemption, in
 		return nil, 0, fmt.Errorf("store: redemption rows: %w", err)
 	}
 	return out, total, nil
+}
+
+// RedemptionStats 返回充值码的聚合快照(一次查询,管理端页头用)。
+func (s *Store) RedemptionStats() (RedemptionStats, error) {
+	var st RedemptionStats
+	err := s.db.QueryRow(`
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN used_by IS NULL THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN used_by IS NOT NULL THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN used_by IS NULL THEN quota ELSE 0 END), 0)
+		  FROM redemptions`).Scan(&st.Total, &st.Unused, &st.Used, &st.UnusedQuota)
+	if err != nil {
+		return st, fmt.Errorf("store: redemption stats: %w", err)
+	}
+	return st, nil
 }

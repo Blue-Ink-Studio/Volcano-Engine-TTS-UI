@@ -78,6 +78,7 @@
         layers:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/></svg>',
         users:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c0-3.4 2.8-5.6 6.2-5.6s6.2 2.2 6.2 5.6"/><path d="M16.5 4.6a3.4 3.4 0 0 1 0 6.8"/><path d="M18 14.7c2 .7 3.4 2.4 3.4 4.8"/></svg>',
         portal:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-8.5 8.5"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+        ticket:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a2.5 2.5 0 0 0 0 6v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a2.5 2.5 0 0 0 0-6z"/><path d="M9 8v1.5M9 12v1.5M9 16v1"/></svg>',
     };
     const icon = (name) => ICONS[name] || '';
 
@@ -205,6 +206,9 @@
             <a class="nav-item${activeNav === 'users' ? ' active' : ''}" href="/dashboard/users">
                 <span class="nav-icon">${icon('users')}</span><span>用户</span>
                 <span class="nav-badge">${userCount}</span>
+            </a>
+            <a class="nav-item${activeNav === 'redemptions' ? ' active' : ''}" href="/dashboard/redemptions">
+                <span class="nav-icon">${icon('ticket')}</span><span>充值码</span>
             </a>
             <a class="nav-item${activeNav === 'settings' ? ' active' : ''}" href="/dashboard/settings">
                 <span class="nav-icon">${icon('sliders')}</span><span>设置</span>

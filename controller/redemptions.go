@@ -111,10 +111,17 @@ func RedemptionsListHandler(w http.ResponseWriter, r *http.Request) {
 			"list redemptions failed", "server_error", "db_read_failed")
 		return
 	}
+	// 页头统计(总数/未用/已用/未兑现面额)。统计失败不阻断列表:退化为零值。
+	stats, err := s.RedemptionStats()
+	if err != nil {
+		log.Printf("[redemptions] stats: %v", err)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"total":  total,
 		"limit":  limit,
 		"offset": offset,
+		"stats":  stats,
 	})
 }

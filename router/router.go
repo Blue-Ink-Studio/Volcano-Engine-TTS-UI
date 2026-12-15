@@ -40,6 +40,9 @@ var adminUsersHTML []byte
 //go:embed admin-user.html
 var adminUserHTML []byte
 
+//go:embed admin-redemptions.html
+var adminRedemptionsHTML []byte
+
 //go:embed admin.css
 var adminCSS []byte
 
@@ -132,6 +135,8 @@ func Setup() *mux.Router {
 	// 阶段 3b:多用户管理(列表页 + 详情页?id=N)
 	r.Handle("/dashboard/users", htmlAwareAdmin(serveAdmin(adminUsersHTML))).Methods("GET")
 	r.Handle("/dashboard/user", htmlAwareAdmin(serveAdmin(adminUserHTML))).Methods("GET")
+	// 充值码管理:批量生成 / 列表 / 明文码复制下载(对应 /api/admin/redemptions)
+	r.Handle("/dashboard/redemptions", htmlAwareAdmin(serveAdmin(adminRedemptionsHTML))).Methods("GET")
 	r.Handle("/dashboard/settings", htmlAwareAdmin(serveAdmin(adminSettingsHTML))).Methods("GET")
 	r.Handle("/dashboard/status", htmlAwareAdmin(serveAdmin(dashboardHTML))).Methods("GET")
 	// 登录页无数据,保持公开(否则无法登录)
@@ -185,6 +190,9 @@ func Setup() *mux.Router {
 	}).Methods("GET")
 	r.HandleFunc("/admin/settings", func(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, "/dashboard/settings", http.StatusMovedPermanently)
+	}).Methods("GET")
+	r.HandleFunc("/admin/redemptions", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/dashboard/redemptions", http.StatusMovedPermanently)
 	}).Methods("GET")
 
 	// /api/admin/overview (鉴权)
