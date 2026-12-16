@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TTSHub · 用户管理</title>
     <script>try{var t=localStorage.getItem('ttsTheme')||'auto',d=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',d)}catch(e){}</script>
-    <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
-    <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
+    <script src="/static/vue.js"></script>
+    <script src="/static/axios.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
     <script>
         // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
@@ -14,7 +14,7 @@
     </script>
 </head>
 <body>
-    <div id="app">
+    <div id="app" v-cloak>
         <div class="app-shell">
             <aside id="admin-sidebar"></aside>
 

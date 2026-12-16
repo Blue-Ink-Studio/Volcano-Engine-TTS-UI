@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### 前端依赖自托管:去掉 Vue/axios 的 CDN 依赖
+
+所有页面都从 `cdn.bootcdn.net` 引 Vue 与 axios。一旦用户所在网络到该 CDN 不通
+(移动网络、内网、出口被拦都很常见),Vue 根本没加载,页面不会挂载,直接把模板原文
+渲染给用户 —— 实测登录页上有人的按钮文字就是
+`{{ loading ? '正在验证…' : '进入控制台' }}`,错误提示是 `{{ loginErr }}`。
+
+- `router/vendor/` 新增 `vue.global.prod.js`(3.4.21) 与 `axios.min.js`(1.6.7),
+  用 `go:embed` 打进二进制,经 `/static/vue.js`、`/static/axios.js` 输出
+  (`/static/` 本来就是 InstallGuard 的放行口子,安装引导页同样能用)
+- 12 个页面全部改为本地引用,前端零外网依赖,离线/内网部署不再白屏
+- 所有 `#app` 加 `v-cloak`,`admin.css` 与 setup/health 的内联样式补
+  `[v-cloak]{display:none}`:万一脚本真的没跑起来,宁可空白也不给用户看模板原文
+
+
 ### 删除 voices.resource_id:资源 ID 只归渠道凭据(schema v8)
 
 这一列不只是"遗留展示",它还在**请求路径上覆盖渠道配置**:

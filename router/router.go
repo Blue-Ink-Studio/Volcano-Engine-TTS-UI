@@ -49,6 +49,19 @@ var adminCSS []byte
 //go:embed admin-shell.js
 var adminShellJS []byte
 
+// 前端依赖自托管(Vue / axios)。
+//
+// 为什么不用 CDN:曾经的页面直接引 cdn.bootcdn.net,一旦用户所在网络到该 CDN
+// 不通(移动网络、内网、被墙的出口很常见),Vue 就没加载,整个页面退化成
+// 把 `{{ loading ? '正在验证…' : '进入控制台' }}` 原样渲染的模板原文。
+// 自托管后前端零外网依赖,离线/内网部署同样可用。
+//
+//go:embed vendor/vue.global.prod.js
+var vendorVue []byte
+
+//go:embed vendor/axios.min.js
+var vendorAxios []byte
+
 // STAGE4 新增页面资源。
 //
 //go:embed register.html
@@ -163,6 +176,11 @@ func Setup() *mux.Router {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = w.Write(adminShellJS)
 	}
+	// 自托管前端依赖。/static/ 前缀本来就是 InstallGuard 的放行口子,
+	// 所以安装引导页也能用同一份文件。
+	r.HandleFunc("/static/vue.js", serveVendor(vendorVue)).Methods("GET")
+	r.HandleFunc("/static/axios.js", serveVendor(vendorAxios)).Methods("GET")
+
 	r.HandleFunc("/dashboard/admin.css", serveCSS).Methods("GET")
 	r.HandleFunc("/dashboard/admin-shell.js", serveShellJS).Methods("GET")
 	r.HandleFunc("/admin/admin.css", serveCSS).Methods("GET")
@@ -398,6 +416,15 @@ func requireSession(h http.HandlerFunc) http.Handler {
 
 // serveAdmin 返回一个把 embed 的 HTML bytes 以 text/html 写出的 handler。
 // 抽出来只为让 /admin/voices 等多条路由的注册保持单行,避免重复 4 段。
+// serveVendor 输出自托管的前端依赖;文件名不带版本号,所以用天级缓存 + 校验头。
+func serveVendor(body []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(body)
+	}
+}
+
 func serveAdmin(body []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

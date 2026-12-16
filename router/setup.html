@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#191a1f">
     <title>TTSHub · 安装引导</title>
-    <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
-    <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
+    <script src="/static/vue.js"></script>
+    <script src="/static/axios.js"></script>
     <style>
+        [v-cloak] { display: none !important; }
         :root {
             --bg: #f4f4f1; --bg-card: #fdfdfc; --bg-elev: #f8f8f6; --bg-hover: #efefeb;
             --border: #e3e3de; --border-strong: #cecec7;
@@ -139,7 +140,7 @@
     </style>
 </head>
 <body>
-    <div id="app">
+    <div id="app" v-cloak>
         <main class="setup-layout">
             <aside class="setup-aside">
                 <div class="setup-brand">

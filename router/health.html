@@ -4,14 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TTS 服务监控</title>
-    <script src="https://cdn.bootcdn.net/ajax/libs/vue/3.4.21/vue.global.prod.js"></script>
-    <script src="https://cdn.bootcdn.net/ajax/libs/axios/1.6.7/axios.min.js"></script>
+    <script src="/static/vue.js"></script>
+    <script src="/static/axios.js"></script>
     <link rel="stylesheet" href="/dashboard/admin.css">
     <script>
         // 首帧守卫：无本地会话时立刻替换到登录页，避免控制台空面板一闪而过
         if (document.cookie.indexOf('ttshub_sess=1') < 0) location.replace('/dashboard/login?next=' + encodeURIComponent(location.pathname));
     </script>
     <style>
+        [v-cloak] { display: none !important; }
         :root {
             --bg: #f4f4f1; --bg-card: #fdfdfc; --bg-elev: #f8f8f6;
             --border: #e3e3de; --border-strong: #cecec7;
@@ -112,7 +113,7 @@
     </style>
 </head>
 <body>
-    <div id="app">
+    <div id="app" v-cloak>
         <header class="monitor-hero">
             <div class="header-left">
                 <div class="logo" aria-hidden="true">
