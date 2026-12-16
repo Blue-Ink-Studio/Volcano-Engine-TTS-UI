@@ -4,18 +4,30 @@
 
 ## [Unreleased]
 
-### 移动端补上登出入口:底栏加「登出」项
+### 修复「点了登出还是登录状态」:登出改为表单整页提交
 
 窄屏(`≤760px`)下 `admin.css` 会把 `.sidebar-foot` 整块隐藏,而刷新/登出按钮恰好
-住在里面 —— 手机上进得去出不来,只能清浏览器数据。自助门户的 `.sidebar-foot` 同病。
+住在里面 —— 手机上进得去出不来。补入口时又踩到第二个坑:**登出本身不生效**。
 
-- 管理端与门户底栏各加一个 `nav-mobile-only` 项(登出/退出),桌面端 `display:none`,
-  窄屏 `display:flex` 并带一道左侧细分隔线;点击走原有 `clearKey()` / `logout()`,
-  不做第二套登出逻辑
-- 底栏从 7 项变 8 项后 320/360 窄机会把「仪表盘」拆成两行,故给文案 `nowrap`,
-  并在 `≤390px` 收紧内边距/字号/图标(17px),实测 390 与 320 均单行不挤
-- 实测:点底栏「登出」落到 `/dashboard/login`,再访问 `/dashboard` 被弹回
-  `/login?next=%2Fdashboard`,会话确实作废
+根因是竞态,不是没绑事件:旧实现是 `clearKey()` 里 `fetch('/api/auth/logout')`
+(未 await),紧接着 `location.href` 导航。导航会取消尚未完成的请求 ——
+本机 localhost 请求早就发出去了,所以本地测"成功";经隧道/移动网络 RTT 一大,
+POST 还没到服务端就被掐断,cookie 原样保留,人还在登录态。桌面按钮同样是这个写法,
+只是平时没人细究。
+
+- 登出入口改成 `<form method="post" action="/api/auth/logout?next=...">` 的 submit:
+  提交本身就是导航,请求由浏览器保证送达,不存在被打断的窗口
+- `LogoutHandler` 支持表单提交:清 cookie 后 `303` 回 `next`(`safeNextPath` 只认站内
+  相对路径,挡掉 `//evil.com` 这类开放重定向);`Accept: application/json` 的调用
+  保持原样返回 `{"ok":true}`,CLI/脚本不受影响
+- 表单分支校验 `Sec-Fetch-Site`(只放行同源/直接访问):防止第三方页面用
+  `<form action="https://站点/api/auth/logout">` 把用户踢下线
+- 管理端底栏与门户底栏各加一项(桌面 `.foot-form`、手机 `.logout-form`,互斥显示);
+  底栏从 7 项变 8 项后 320/360 会把「仪表盘」拆行,故文案 `nowrap`,`≤390px` 收紧
+  内边距/字号/图标
+- 实测(390/320 iframe):点「登出」→ iframe 落到 `/dashboard/login`,
+  `document.cookie` 中的 `ttshub_sess` 消失,再访问 `/dashboard` 被 302 到
+  `/login?next=%2Fdashboard`;`curl` 表单 POST 返回 `303` + 两条 `Max-Age=0` cookie
 
 ### 前端依赖自托管:去掉 Vue/axios 的 CDN 依赖
 

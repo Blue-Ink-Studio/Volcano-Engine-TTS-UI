@@ -186,7 +186,11 @@ button, a, input, textarea, select, label { -webkit-tap-highlight-color: transpa
 .nav-badge { margin-left: auto; min-width: 22px; text-align: center; padding: 0 6px; border-radius: 99px; background: rgba(255,255,255,.07); font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
 .nav-item.active .nav-badge { display: none; }
 .nav-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: #e6b45a; }
-.nav-mobile-only { display: none; }
+/* 登出是 form 提交(见 admin-shell.js 的 postLogout):桌面走 .foot-form,
+   手机走底栏的 .logout-form,二者互斥显示。 */
+.logout-form { display: none; }
+.foot-form { display: contents; }
+.foot-form > .btn-icon, .logout-form > .nav-item { width: 100%; margin: 0; border: 0; background: transparent; font-family: inherit; color: inherit; cursor: pointer; }
 
 .sidebar-foot { padding: 12px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .btn-icon { min-height: 40px; padding: 8px 10px; background: transparent; border: 1px solid transparent; border-radius: 9px; color: var(--text-dim); cursor: pointer; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 7px; transition: background .18s, color .18s; }
@@ -466,8 +470,9 @@ code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-ele
     .app-shell { display: block; padding: 0 12px; }
     .sidebar { position: fixed; z-index: 80; left: 12px; right: 12px; bottom: 12px; top: auto; width: auto; height: 70px; border-radius: 18px; box-shadow: 0 14px 44px rgba(25,26,31,.28); }
     .brand, .workspace-switch, .sidebar-foot, .nav-label { display: none; }
-    /* 底栏放不下 sidebar-foot,登出改由 .nav-mobile-only 承担 */
-    .nav-mobile-only { display: flex; box-shadow: inset 1px 0 0 rgba(255,255,255,.07); }
+    /* 底栏放不下 sidebar-foot,登出改由 .logout-form 承担 */
+    .logout-form { display: flex; flex: 1; box-shadow: inset 1px 0 0 rgba(255,255,255,.07); }
+    .logout-form > .nav-item { flex: 1; }
     .nav { display: flex; align-items: stretch; padding: 7px; overflow: visible; }
     .nav-group { display: contents; }
     .nav-item { flex: 1; min-width: 0; min-height: 54px; margin: 0; padding: 6px 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 9px; border-radius: 11px; }

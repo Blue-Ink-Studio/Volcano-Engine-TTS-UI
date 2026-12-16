@@ -32,6 +32,20 @@
         } catch (e) {}
     };
 
+    // postLogout 用表单提交做整页导航,而不是 fetch + location.href。
+    //
+    // 区别是致命的:fetch 是异步的,紧接着的导航会取消还没完成的请求 ——
+    // 本机 localhost 请求早发出去了所以看着没问题,经隧道/移动网络就变成
+    // "点了登出,服务端没收到 POST,cookie 还在,人仍处于登录态"。
+    // 表单 submit 本身就是导航,请求由浏览器保证送达。
+    const postLogout = (next) => {
+        const f = document.createElement('form');
+        f.method = 'post';
+        f.action = '/api/auth/logout?next=' + encodeURIComponent(next || '/dashboard/login');
+        document.body.appendChild(f);
+        f.submit();
+    };
+
     // === HTTP client(401 自动清会话,业务层 redirect 到登录)===  [契约:勿动]
     // withCredentials:让 cookie 随 /api/* 一起发;不再注入 Authorization 头。
     const http = axios.create({ baseURL: '/api', withCredentials: true });
@@ -222,10 +236,14 @@
             </a>
         </div>
         <!-- 窄屏专用:桌面端登出在 .sidebar-foot,而移动端整块被隐藏
-             (bottom bar 只有 70px),不给这条入口就等于没地方退出。 -->
-        <a class="nav-item nav-mobile-only" id="nav-mobile-logout" href="/dashboard/login">
-            <span class="nav-icon">${icon('logout')}</span><span>登出</span>
-        </a>
+             (bottom bar 只有 70px),不给这条入口就等于没地方退出。
+             必须是 form 提交:登出要「先清 cookie 再离开页面」,
+             fetch + 导航的写法在慢网下请求会被导航取消,人还留在登录态。 -->
+        <form class="logout-form" method="post" action="/api/auth/logout?next=%2Fdashboard%2Flogin">
+            <button type="submit" class="nav-item">
+                <span class="nav-icon">${icon('logout')}</span><span>登出</span>
+            </button>
+        </form>
     </nav>
     <!-- 同标签页跳转:凭证存在 sessionStorage,按标签页隔离,
          用 target="_blank" 开新标签会拿不到凭证,表现为"已登录还要再登一次" -->
@@ -234,29 +252,18 @@
     </a>
     <div class="sidebar-foot">
         <button class="btn-icon" id="btn-reload" title="刷新">${icon('refresh')}<span>刷新</span></button>
-        <button class="btn-icon" id="btn-logout" title="登出">${icon('logout')}<span>登出</span></button>
+        <form class="foot-form" method="post" action="/api/auth/logout?next=%2Fdashboard%2Flogin">
+            <button type="submit" class="btn-icon" id="btn-logout" title="登出">${icon('logout')}<span>登出</span></button>
+        </form>
     </div>
 </aside>`;
         const btnReload = document.getElementById('btn-reload');
-        const btnLogout = document.getElementById('btn-logout');
         if (btnReload) btnReload.addEventListener('click', () => {
             if (typeof options.onReload === 'function') options.onReload();
             else location.reload();
         });
-        if (btnLogout) btnLogout.addEventListener('click', () => {
-            clearKey();
-            if (typeof options.onLogout === 'function') options.onLogout();
-            else location.href = '/dashboard/login';
-        });
-        // 移动端底栏的登出:同一套清槽逻辑,<a> 的默认跳转正好落到登录页。
-        const navLogout = document.getElementById('nav-mobile-logout');
-        if (navLogout) navLogout.addEventListener('click', () => {
-            clearKey();
-            if (typeof options.onLogout === 'function') {
-                options.onLogout();
-                return false;
-            }
-        });
+        // 登出按钮是 <form method="post"> 的 submit,不再绑 click:
+        // 清 cookie 必须由浏览器整页提交完成,JS 在这里做的任何事都可能被导航打断。
 
         // ★ STAGE6:回填侧边栏版本号。
         //
@@ -322,7 +329,7 @@
         getCred: getKey, setCred: setKey, clearCred: clearKey,
         toast, dismissToast,
         mountShell, login, setCorsConfigured,
-        logout: () => { clearKey(); location.href = '/dashboard/login'; },
+        logout: () => { postLogout('/dashboard/login'); },
         formatUptime, shortPath, formatBytes, formatStart, formatRFC3339, formatInt,
         escapeHTML,
         getThemePref, setThemePref, resolveTheme, applyTheme,

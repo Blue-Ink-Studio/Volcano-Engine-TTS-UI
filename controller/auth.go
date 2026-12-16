@@ -534,8 +534,45 @@ func LogoutHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+
+	// 表单提交 = 浏览器整页导航,登出后 302 回登录页。
+	//
+	// 为什么不用 fetch:登出必须**先清 cookie 再离开页面**,而 fetch 是异步的,
+	// `<a href>` / `location.href` 的导航会取消尚未完成的请求。本机测不出来
+	// (localhost 的请求早就发出去了),经隧道/慢网就变成"点了登出,人还在里面"
+	// —— 服务端没收到 POST,cookie 原样保留。表单 submit 是导航本身,
+	// 请求由浏览器保证送达,不存在这个竞态。
+	wantsHTML := strings.Contains(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") ||
+		strings.Contains(r.Header.Get("Content-Type"), "multipart/form-data") ||
+		strings.Contains(r.Header.Get("Accept"), "text/html")
+
+	// 跨站表单可以 POST 到这里把用户踢下线(同样是"清 cookie"),挡掉:
+	// 现代浏览器都会带 Sec-Fetch-Site,同源/直接访问才放行;
+	// 没有该头的(老浏览器、脚本、CLI)走下面的 JSON 分支,不受影响。
+	if wantsHTML {
+		switch r.Header.Get("Sec-Fetch-Site") {
+		case "", "same-origin", "none":
+		default:
+			http.Error(w, "cross-site logout is not allowed", http.StatusForbidden)
+			return
+		}
+	}
+
+	next := safeNextPath(r.URL.Query().Get("next"))
 	middleware.ClearSessionCookie(w, r)
+	if wantsHTML {
+		http.Redirect(w, r, next, http.StatusSeeOther)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// safeNextPath 只接受站内相对路径,避免 ?next= 被当开放重定向用。
+func safeNextPath(p string) string {
+	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") {
+		return "/dashboard/login"
+	}
+	return p
 }
 
 // denyLogin 写统一的"凭证无效"响应 —— 所有失败原因共用同一 message,

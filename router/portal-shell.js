@@ -48,10 +48,13 @@
         return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     };
 
-    // 登出:清槽 → 统一登录页(X10:/login 与 /dashboard/login 同页)
+    // 登出:表单整页提交(先清 cookie 再跳),不用 fetch —— 见 admin-shell 的 postLogout 说明
     const logout = () => {
-        admin.clearCred();
-        location.href = '/login';
+        const f = document.createElement('form');
+        f.method = 'post';
+        f.action = '/api/auth/logout?next=%2Flogin';
+        document.body.appendChild(f);
+        f.submit();
     };
 
     // ===== 「401 保留凭证」保护 =====
@@ -103,27 +106,29 @@
             <span class="nav-icon">${n.icon}</span><span>${n.label}</span>
         </a>`).join('')}
         ${isAdmin ? `<a class="nav-item" href="/dashboard"><span class="nav-icon">☷</span><span>管理后台</span></a>` : ''}
-        <a class="nav-item nav-mobile-only" id="nav-mobile-logout" href="/login">
-            <span class="nav-icon">⏻</span><span>退出</span>
-        </a>
+        <!-- 窄屏登出入口:必须 form 提交,不能靠 JS 清槽后跳转(慢网会被导航取消) -->
+        <form class="logout-form" method="post" action="/api/auth/logout?next=%2Flogin">
+            <button type="submit" class="nav-item">
+                <span class="nav-icon">⏻</span><span>退出</span>
+            </button>
+        </form>
     </nav>
     <div class="sidebar-foot">
         <div class="sidebar-foot-row">
             <button class="btn-icon" id="portal-reload" title="刷新">↻ 刷新</button>
-            <button class="btn-icon" id="portal-logout" title="退出登录">⏻ 退出</button>
+            <form class="foot-form" method="post" action="/api/auth/logout?next=%2Flogin">
+                <button type="submit" class="btn-icon" id="portal-logout" title="退出登录">⏻ 退出</button>
+            </form>
         </div>
     </div>
 </aside>`;
 
         const btnReload = document.getElementById('portal-reload');
-        const btnLogout = document.getElementById('portal-logout');
         if (btnReload) btnReload.addEventListener('click', () => {
             if (typeof options.onReload === 'function') options.onReload();
             else location.reload();
         });
-        if (btnLogout) btnLogout.addEventListener('click', logout);
-        const navLogout = document.getElementById('nav-mobile-logout');
-        if (navLogout) navLogout.addEventListener('click', logout);
+        // 退出按钮是 form 的 submit,不再绑 click(见 logout 注释)
         return {};
     };
 
