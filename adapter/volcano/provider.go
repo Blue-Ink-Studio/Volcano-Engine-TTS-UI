@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/volcano-tts/tts-api/adapter/provider"
 	"github.com/volcano-tts/tts-api/dto"
@@ -48,13 +49,19 @@ func (p *Provider) ConfigSchema() []provider.ConfigField {
 			Help:        "控制台 → 语音技术 → 应用管理里创建的 API Key",
 		},
 		{
-			Key:         "resource_id",
-			Label:       "资源 ID",
-			Type:        provider.FieldText,
-			Required:    true,
-			Default:     "seed-icl-2.0",
-			Placeholder: "seed-icl-2.0",
-			Help:        "开通的语音合成资源标识,决定音色与并发规格。大模型语音合成一般为 seed-icl-2.0",
+			// v3 同一端点同时承载「语音合成大模型」与「声音复刻大模型」,
+			// 由 X-Api-Resource-Id 决定;两者音色不能混用,填错会 55000000 resource ID is mismatched。
+			// 所以这里做成选择框,而不是让管理员凭记忆敲字符串。
+			Key:      "resource_id",
+			Label:    "资源 ID",
+			Type:     provider.FieldSelect,
+			Required: true,
+			Default:  "seed-tts-2.0",
+			Options: []provider.Option{
+				{Value: "seed-tts-2.0", Label: "seed-tts-2.0 · 豆包语音合成大模型 2.0（普通 TTS）"},
+				{Value: "seed-icl-2.0", Label: "seed-icl-2.0 · 豆包声音复刻大模型 2.0（克隆音色）"},
+			},
+			Help: "决定用哪条模型线路:普通音色(控制台音色库自带的 zh_female_* 等)选 seed-tts-2.0;克隆出来的 S_* 音色选 seed-icl-2.0。二者混填会报 resource ID is mismatched",
 		},
 	}
 }
@@ -64,8 +71,8 @@ func (p *Provider) ConfigSchema() []provider.ConfigField {
 func (p *Provider) VoiceSpec() provider.VoiceSpec {
 	return provider.VoiceSpec{
 		KeyLabel:         "Speaker（火山音色 ID）",
-		KeyPlaceholder:   "S_xxxxxxx",
-		KeyHelp:          "火山控制台的音色 ID;也可填复刻音色的 Speaker ID",
+		KeyPlaceholder:   "zh_female_xxx（普通）/ S_xxxxxxx（复刻）",
+		KeyHelp:          "普通音色填控制台音色库里的音色 ID;克隆音色是 S_ 开头的 Speaker ID,且渠道资源需为 seed-icl-2.0",
 		ModelLabel:       "模型",
 		ModelPlaceholder: "seed-tts-2.0-standard",
 		ModelDefault:     "seed-tts-2.0-standard",
@@ -91,7 +98,9 @@ func optionsFromRequest(req provider.Request) Options {
 		ResourceID: req.Credentials.Scope["resource_id"],
 		Text:       req.Text,
 		Speaker:    req.VoiceKey,
-		Model:      req.Model,
+		// model 只在复刻线路(seed-icl-*)才有意义:普通 TTS 传复刻子模型名
+		// 可能被上游判为音色/模型不匹配,这里按资源线路收敛。
+		Model:      upstreamModelFor(req.Credentials.Scope["resource_id"], req.Model),
 		Format:     req.Format,
 		SampleRate: req.SampleRate,
 		SpeechRate: convertSpeedToSpeechRate(req.Speed),
@@ -129,6 +138,22 @@ func optionsFromRequest(req provider.Request) Options {
 		opts.Additions.DisableEmojiFilter = &d
 	}
 	return opts
+}
+
+// upstreamModelFor 决定 request.req_params.model 要不要带、带什么。
+//
+// 依据火山 v3 文档:model"仅当 speaker 为复刻音色时需指定",默认 seed-tts-2.0-standard。
+//   - 复刻线路(seed-icl-*):显式带上,空则补默认子模型名
+//   - 普通线路(seed-tts-2.0):一律不带,交给上游按默认模型处理,
+//     避免把复刻子模型名喂给普通音色
+func upstreamModelFor(resourceID, requested string) string {
+	if !strings.HasPrefix(strings.TrimSpace(resourceID), "seed-icl") {
+		return ""
+	}
+	if strings.TrimSpace(requested) == "" {
+		return "seed-tts-2.0-standard"
+	}
+	return requested
 }
 
 // BuildRequest 把火山 Options 映射成归一化 provider.Request。

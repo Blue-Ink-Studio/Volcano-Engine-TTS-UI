@@ -276,7 +276,7 @@ type ConfigField struct {
 
 | provider | 配置清单 |
 |---|---|
-| `volcano` | `api_key`(secret,必填)、`resource_id`(text,必填,默认 `seed-icl-2.0`) |
+| `volcano` | `api_key`(secret,必填)、`resource_id`(select,必填,`seed-tts-2.0` 普通 TTS / `seed-icl-2.0` 复刻) |
 | `openai` | `api_key`(secret,必填)、`base_url`(url,可选,高级;留空走官方端点) |
 | `azure` | `api_key`(secret,必填)、`region`(text,必填)、`base_url`(url,可选,高级) |
 
@@ -368,7 +368,7 @@ type VoiceSpec struct {
 
 | provider | 音色字段 |
 |---|---|
-| `volcano` | `Speaker（火山音色 ID）` + 模型(默认 `seed-tts-2.0-standard`),**无音色级资源 ID** |
+| `volcano` | `Speaker（火山音色 ID）`(`zh_female_*` 普通 / `S_*` 复刻) + 模型(仅复刻线路下发),**无音色级资源 ID** |
 | `openai` | `Voice`(`alloy / echo / shimmer`),无模型、无资源 ID |
 | `azure` | `Voice（Azure 音色名）`(`zh-CN-XiaoxiaoNeural`),无模型、无资源 ID |
 
@@ -392,6 +392,12 @@ type VoiceSpec struct {
 
 **资源 ID 的归属已经变了**:STAGE6 起它在渠道凭据里(`scope.resource_id`),
 音色级的那一列只为历史数据保留(列表里标为「资源 / 遗留」)。
+
+补充:火山 v3 的 `/api/v3/tts/unidirectional` **同时**承载语音合成大模型与声音复刻大模型,
+namespace 都是 `UnidirectionalTTS`,区别只在 `X-Api-Resource-Id`(`seed-tts-2.0` / `seed-icl-2.0`)。
+所以适配器不是"只支持复刻":资源 ID 选普通线路就走普通音色,选复刻线路就走向克隆音色。
+`req_params.model` 只在复刻线路下发(`seed-tts-2.0-standard`),普通线路省略,由上游取默认值 ——
+这条收敛写在 `upstreamModelFor()`,避免把复刻子模型名喂给普通音色。
 
 ---
 

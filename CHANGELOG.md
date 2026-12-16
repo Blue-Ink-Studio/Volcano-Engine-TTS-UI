@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### 火山适配器:明确支持「普通 TTS」与「声音复刻」两条线路
+
+此前默认值、文案与请求组装都把火山当成"复刻专用":
+`resource_id` 默认 `seed-icl-2.0`,help 写"大模型语音合成一般为 seed-icl-2.0"(错);
+`model` 无条件透传,普通音色可能被喂到复刻子模型名。
+
+- `ConfigSchema()`: `resource_id` 从文本框改为**下拉选择**——`seed-tts-2.0`(普通 TTS)/
+  `seed-icl-2.0`(复刻),默认改为 `seed-tts-2.0`,help 说明"音色与资源必须匹配,
+  混填会 55000000 resource ID is mismatched"
+- 新增 `upstreamModelFor()`:`req_params.model` 只在复刻线路(`seed-icl*`)下发,
+  空值补 `seed-tts-2.0-standard`;普通线路一律省略,交给上游取默认
+- `VoiceSpec()`:Speaker 占位与帮助区分 `zh_female_*`(普通) 与 `S_*`(复刻)
+- README:修正"本项目用复刻 2.0 固定 seed-icl-2.0"的表述,
+  改为两条线路对照表 + 排错指引;顺带把过时的 4 步 setup 描述改掉
+
 ### 音色字段也交给适配器:火山不再硬编码
 
 - `adapter/provider/voice.go`(新增):`VoiceSpec` + 可选接口 `VoiceSpecer`

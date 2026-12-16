@@ -31,12 +31,9 @@ go build -o tts-api .
 ./tts-api
 ```
 
-启动后浏览器打开 `http://localhost:8080/setup`,完成 4 步引导:
-
-1. 凭证: 火山 API Key + OpenAI 端鉴权 key
-2. 默认路由: 默认资源 ID (复刻 2.0 用 `seed-icl-2.0`) + 默认音色名
-3. 音色列表: 每个 voice 的对外名 + 火山 speaker ID
-4. 确认提交
+启动后浏览器打开 `http://localhost:8080/setup`,一步创建超级管理员(owner)账号;
+之后到 `/dashboard/channels` 添加上游渠道(选适配器 → 按它声明的清单填凭据),
+再到 `/dashboard/voices` 给渠道加音色。
 
 完成后自动跳转到 `/dashboard`,从这里登录管理。
 
@@ -321,11 +318,19 @@ V3 API **只允许两个资源 ID**:
 | `seed-tts-2.0` | 豆包语音合成大模型 2.0 (普通 TTS) |
 | `seed-icl-2.0` | 豆包声音复刻大模型 2.0 (复刻 2.0) |
 
-`volc.megatts.icl` / `volc.megatts.default` 等是 **1.0 API** 的资源 / 服务品类编码,**不是 v3 API 2.0 的合法资源 ID**。本项目用复刻 2.0,应填 `seed-icl-2.0`。
+`volc.megatts.icl` / `volc.megatts.default` 等是 **1.0 API** 的资源 / 服务品类编码,**不是 v3 API 2.0 的合法资源 ID**。
 
-复刻音色(speaker 以 `S_` 开头,例如 `S_G8tEKnaJ1`)必须搭配 `seed-icl-2.0`,否则返回 `code=55000000 resource ID is mismatched`。
+**两条线路都支持,取决于你填哪个资源 ID**(v3 端点、namespace 完全一样,只是音色池不同):
 
-模型名: `seed-tts-2.0-standard` (这是**复刻 2.0 唯一的子模型名**,**和资源 ID 不同**)。
+| 资源 ID | 用哪类音色 | 典型 speaker |
+|---|---|---|
+| `seed-tts-2.0` | 豆包语音合成大模型 2.0,控制台音色库自带的音色 | `zh_female_*` 之类 |
+| `seed-icl-2.0` | 声音复刻大模型 2.0,克隆出来的音色 | `S_G8tEKnaJ1` |
+
+普通音色配 `seed-icl-2.0`、复刻音色配 `seed-tts-2.0`,都会返回 `code=55000000 resource ID is mismatched`。
+
+模型名 `seed-tts-2.0-standard` 只在**复刻线路**下发(复刻音色需要指定子模型);
+普通 TTS 请求里不带 `model`,交给上游用默认值 —— 适配器已按资源 ID 自动收敛,不用手动管。
 
 ## 观测 / Metrics
 
@@ -527,8 +532,8 @@ docker compose up -d
 1. 火山控制台 → 语音技术 → 你的应用 → 资源管理
 2. 用控制台在线体验/调试同一对 `BYTEDANCE_TTS_RESOURCE_ID` + 音色
 3. 控制台能合成的组合才是正确的
-4. v3 API 复刻 2.0 用 `seed-icl-2.0`, **不要填 `volc.megatts.icl`**
-5. 复刻音色 (speaker `S_` 开头) 需确认 Resource ID 已开通
+4. v3 API 只有 `seed-tts-2.0`(普通) 与 `seed-icl-2.0`(复刻) 两个合法值,不要填 `volc.megatts.icl`
+5. 复刻音色 (speaker `S_` 开头) 用 `seed-icl-2.0`,普通音色用 `seed-tts-2.0`;确认对应 Resource ID 已开通
 
 ### 2. `code=45000030 requested resource not granted`
 
@@ -536,9 +541,12 @@ docker compose up -d
 
 ### 3. 资源 ID 该填什么
 
-v3 API 复刻 2.0 项目: **`seed-icl-2.0`** (固定)
+看你的音色从哪来:
 
-`volc.megatts.icl` 是 1.0 服务品类编码,本项目用不了。
+- 控制台音色库自带(普通 TTS) → `seed-tts-2.0`
+- 声音复刻接口克隆的(Speaker 是 `S_` 开头) → `seed-icl-2.0`
+
+`volc.megatts.icl` 是 1.0 服务品类编码,v3 用不了。
 
 ### 4. WAV 格式音频播放异常
 
