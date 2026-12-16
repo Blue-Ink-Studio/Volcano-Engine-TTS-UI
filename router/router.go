@@ -233,13 +233,11 @@ func Setup() *mux.Router {
 	// 同样:/api/admin/settings 为正式路径,/api/settings 为过渡期别名。
 	r.Handle("/api/admin/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
 	r.Handle("/api/admin/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
-	r.Handle("/api/admin/settings/api-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
 	// STAGE5:`auth_key` 已退役(契约 §8)—— 它的两条写入路由(admin 前缀与过渡别名)一并下线。
 	// 业务鉴权现在只看 tokens 表(用户自建令牌);管理鉴权只看 owner/admin 的 JWT。
 
 	r.Handle("/api/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsGetHandler))).Methods("GET")
 	r.Handle("/api/settings", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsUpdateHandler))).Methods("PUT")
-	r.Handle("/api/settings/api-key", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsAPIKeyHandler))).Methods("PUT")
 	// STAGE5:`/api/settings/auth-key` 同样已下线(auth_key 退役)。
 	r.Handle("/api/settings/cors", middleware.RequireAdminOrJWT(http.HandlerFunc(controller.SettingsCORSHandler))).Methods("PUT")
 

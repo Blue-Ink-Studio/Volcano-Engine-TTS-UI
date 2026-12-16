@@ -412,15 +412,15 @@ namespace 都是 `UnidirectionalTTS`,区别只在 `X-Api-Resource-Id`(`seed-tts-
 
 - [x] 新增 `adapter/provider` 包,放 `Provider` / `Capabilities` / `Request` / `Credentials` / `MetricsRecorder`
 - [x] 让 `volcano` 包实现 `Provider`(`adapter/volcano/provider.go`;`Synthesis` 收敛为包内私有
-      `synthesize`,由 `Provider.Synthesize` 从 `provider.Request` 还原 Options 后调用;
-      另提供 `BuildRequest(Options) provider.Request` 供 setting 过渡期映射)
+      `synthesize`,由 `Provider.Synthesize` 从 `provider.Request` 还原 Options 后调用。
+      过渡期那个 `BuildRequest(Options) provider.Request` 已删除:STAGE6 之后没有调用者)
 - [x] `controller/tts.go`:去掉 `volcano` import,`volcanoClient`/`volcano.Synthesis` 换成
       `provider.Get(setting.GetDefaultProviderName()).Synthesize`;voice 路由改在
       `provider.Request` 上覆盖(VoiceKey / Credentials.Scope["resource_id"] / Model)
 - [x] `MetricsRecorder` 从 `adapter/volcano` 移出到 `provider` 包;`metrics.AdapterRecorder`
       加编译期断言 `var _ provider.MetricsRecorder = AdapterRecorder{}`
-- [x] `setting` 新增 `GetTTSRequest()`(内部仍构造 `volcano.Options`,经 `volcano.BuildRequest`
-      映射成 `provider.Request`)、`GetDefaultFormat()`、`GetDefaultProviderName()`(阶段 0 恒 "volcano")
+- [x] `setting` 新增 `GetDefaultFormat()` / `GetGlobalExtras()`(当时还有一个
+      `GetTTSRequest()`,经 `volcano.BuildRequest` 映射;这条路径与 `BuildRequest` 一起删了)
 - [x] `UpstreamError` 迁入 `provider` 包;火山用 `type UpstreamError = provider.UpstreamError`
       别名沿用旧名,构造处零改动
 - [x] `main.go` 显式空导入 `_ "github.com/volcano-tts/tts-api/adapter/volcano"` 触发注册
@@ -671,7 +671,7 @@ GetVoiceForTTS(name string) (providerName, speakerID, model string, vendorParams
 | 结果类型 | `dto/tts.go` | `SynthesisResult`、`SubtitleEntry` |
 | 上游抽象(阶段 0 已落地) | `adapter/provider/` | `provider.go`(Provider/Capabilities/Request/Credentials/MetricsRecorder/UpstreamError)、`registry.go`(Register/Get/Names) |
 | 配置清单(适配器自报) | `adapter/provider/schema.go` | `ConfigField`/`ConfigSchemaer`/`SchemaFor`/`ValidateConfig`/`PruneUnknown`;管理端 `GET /api/admin/providers` 返回 `schemas` |
-| 火山适配器实现 | `adapter/volcano/provider.go` | 实现 `provider.Provider`;`BuildRequest` 供 setting 过渡期映射;`init()` 注册 |
+| 火山适配器实现 | `adapter/volcano/provider.go` | 实现 `provider.Provider`;`upstreamModelFor` 按资源线路决定是否下发 `model`;`init()` 注册 |
 
 ---
 

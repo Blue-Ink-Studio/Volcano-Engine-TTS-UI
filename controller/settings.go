@@ -15,22 +15,17 @@ import (
 
 // SettingsResponse 是 GET /api/settings 的响应。
 // API key 永远打码(借用 setting.maskAPIKey 风格,前 4 后 4 中间 ****)。
+//
+// 只保留"全局默认"与"平台开关":上游凭证(api_key)、资源 ID、模型/子模型、
+// 语种、字幕这些已全部下放到渠道/音色,运行时无读取点,故不再出现在响应里。
 type SettingsResponse struct {
-	APIKey            string `json:"api_key"`     // 打码形式,例如 S_G8****naJ1
-	APIKeySet         bool   `json:"api_key_set"` // 是否已设置(用于前端判断要不要提示必填)
-	AuthKey           string `json:"auth_key"`    // 鉴权 key 打码(客户端访问 + admin 登录用)
-	AuthKeySet        bool   `json:"auth_key_set"`
-	CORSAllowAll      bool   `json:"cors_allow_all"`  // 允许所有来源(*)
-	CORSOrigins       string `json:"cors_origins"`    // 逗号分隔的白名单(原文,含大小写,trim 末尾 /)
-	CORSConfigured    bool   `json:"cors_configured"` // 是否配了 CORS(给 banner 用)
-	DefaultResourceID string `json:"default_resource_id"`
-	DefaultSpeaker    string `json:"default_speaker"`
-	DefaultFormat     string `json:"default_format"`
-	SampleRate        int    `json:"sample_rate"`
-	Model             string `json:"model"`
-	ModelType         int    `json:"model_type"`
-	ExplicitLanguage  string `json:"explicit_language"`
-	EnableSubtitle    bool   `json:"enable_subtitle"`
+	AuthKey        string `json:"auth_key"` // 鉴权 key 打码(客户端访问 + admin 登录用)
+	AuthKeySet     bool   `json:"auth_key_set"`
+	CORSAllowAll   bool   `json:"cors_allow_all"`  // 允许所有来源(*)
+	CORSOrigins    string `json:"cors_origins"`    // 逗号分隔的白名单(原文,含大小写,trim 末尾 /)
+	CORSConfigured bool   `json:"cors_configured"` // 是否配了 CORS(给 banner 用)
+	DefaultFormat  string `json:"default_format"`
+	SampleRate     int    `json:"sample_rate"`
 	// STAGE4(§8.3 / X3):注册开关与注册赠送额度,复用 settings 表,不新建表。
 	AllowRegister bool   `json:"allow_register"`
 	InitBalance   int    `json:"init_balance"`
@@ -57,27 +52,15 @@ func SettingsGetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := SettingsResponse{
-		APIKey:            maskAPIKeyField(all["api_key"]),
-		APIKeySet:         all["api_key"] != "",
-		AuthKey:           maskAPIKeyField(all["auth_key"]),
-		AuthKeySet:        all["auth_key"] != "",
-		CORSAllowAll:      all["cors_allow_all"] == "1" || all["cors_allow_all"] == "true",
-		CORSOrigins:       all["cors_origins"],
-		CORSConfigured:    all["cors_allow_all"] == "1" || all["cors_allow_all"] == "true" || all["cors_origins"] != "",
-		DefaultResourceID: all["default_resource_id"],
-		DefaultSpeaker:    all["default_speaker"],
-		DefaultFormat:     all["default_format"],
-		Model:             all["model"],
-		ExplicitLanguage:  all["explicit_language"],
+		AuthKey:        maskAPIKeyField(all["auth_key"]),
+		AuthKeySet:     all["auth_key"] != "",
+		CORSAllowAll:   all["cors_allow_all"] == "1" || all["cors_allow_all"] == "true",
+		CORSOrigins:    all["cors_origins"],
+		CORSConfigured: all["cors_allow_all"] == "1" || all["cors_allow_all"] == "true" || all["cors_origins"] != "",
+		DefaultFormat:  all["default_format"],
 	}
 	if v, _ := s.SettingsGetInt("sample_rate", 0); v > 0 {
 		resp.SampleRate = v
-	}
-	if v, _ := s.SettingsGetInt("model_type", 0); v > 0 {
-		resp.ModelType = v
-	}
-	if v, _ := s.SettingsGetBool("enable_subtitle", false); v {
-		resp.EnableSubtitle = true
 	}
 	// STAGE4:注册开关默认 false(安全默认,§19.1);init_balance 只对自助注册生效(D16)
 	if v, _ := s.SettingsGetBool(SettingAllowRegister, false); v {
@@ -95,16 +78,13 @@ func SettingsGetHandler(w http.ResponseWriter, r *http.Request) {
 
 // SettingsUpdateRequest 是 PUT /api/settings 的 body(部分更新)。
 // 字段都是可选;只更新非空 / 非零值。
+//
+// 旧字段(api_key / default_resource_id / default_speaker / model / model_type /
+// explicit_language / enable_subtitle)已随"上游配置下放到渠道"一并删除;
+// 老脚本继续提交这些键会被 JSON 解码器忽略,不会让整次保存失败。
 type SettingsUpdateRequest struct {
-	APIKey            *string `json:"api_key,omitempty"` // 用指针区分 "未传" vs "传空串"
-	DefaultResourceID *string `json:"default_resource_id,omitempty"`
-	DefaultSpeaker    *string `json:"default_speaker,omitempty"`
-	DefaultFormat     *string `json:"default_format,omitempty"`
-	SampleRate        *int    `json:"sample_rate,omitempty"`
-	Model             *string `json:"model,omitempty"`
-	ModelType         *int    `json:"model_type,omitempty"`
-	ExplicitLanguage  *string `json:"explicit_language,omitempty"`
-	EnableSubtitle    *bool   `json:"enable_subtitle,omitempty"`
+	DefaultFormat *string `json:"default_format,omitempty"`
+	SampleRate    *int    `json:"sample_rate,omitempty"`
 	// STAGE4(§8.3):注册开关 + 注册赠送额度(仅自助注册生效,D16)
 	AllowRegister *bool `json:"allow_register,omitempty"`
 	InitBalance   *int  `json:"init_balance,omitempty"`
@@ -133,25 +113,7 @@ func SettingsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 收集要更新的键值对
 	updates := make(map[string]string)
-	if body.DefaultResourceID != nil {
-		v := strings.TrimSpace(*body.DefaultResourceID)
-		if v == "" {
-			middleware.SendJSONError(w, http.StatusBadRequest, "default_resource_id cannot be empty", "invalid_request_error", "missing_field")
-			return
-		}
-		updates["default_resource_id"] = v
-	}
-	// STAGE6:default_speaker 已废弃(A2) —— **静默忽略 + WARN**,不返回 400。
-	//
-	// 语义从"全局默认音色"变成"渠道级 channels.default_voice":
-	// 同名音色可以属于不同渠道,一个全局 key 根本无法定位到唯一的行。
-	//
-	// 为什么忽略而不是报错:旧版管理页/脚本可能还在提交这个字段,直接 400 会让
-	// 一次无关的保存整体失败;而它本身无害,忽略掉即可。
-	if body.DefaultSpeaker != nil {
-		log.Printf("[settings] WARN: 忽略已废弃字段 default_speaker=%q"+
-			"(STAGE6 起改为渠道级 default_voice,请在渠道管理页设置)", strings.TrimSpace(*body.DefaultSpeaker))
-	}
+
 	if body.DefaultFormat != nil {
 		v := strings.TrimSpace(*body.DefaultFormat)
 		if !isValidFormat(v) {
@@ -171,18 +133,6 @@ func SettingsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		updates["sample_rate"] = strconv.Itoa(v)
 	}
-	if body.Model != nil {
-		updates["model"] = strings.TrimSpace(*body.Model)
-	}
-	if body.ModelType != nil {
-		updates["model_type"] = strconv.Itoa(*body.ModelType)
-	}
-	if body.ExplicitLanguage != nil {
-		updates["explicit_language"] = strings.TrimSpace(*body.ExplicitLanguage)
-	}
-	if body.EnableSubtitle != nil {
-		updates["enable_subtitle"] = boolToStr(*body.EnableSubtitle)
-	}
 	// STAGE4(§8.3):allow_register / init_balance。init_balance 不允许为负,
 	// 否则注册赠送会变成"建号即欠费"(X24 的停服判定会被立刻触发)。
 	if body.AllowRegister != nil {
@@ -199,7 +149,7 @@ func SettingsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 
 	if len(updates) == 0 {
 		middleware.SendJSONError(w, http.StatusBadRequest,
-			"at least one field is required (use /api/settings/api-key to change api_key)",
+			"at least one field is required (default_format / sample_rate / allow_register / init_balance)",
 			"invalid_request_error", "no_fields")
 		return
 	}
@@ -228,52 +178,6 @@ func SettingsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		"updated":    len(updates),
 		"updated_at": time.Now().UTC().Format(time.RFC3339),
 	})
-}
-
-// SettingsAPIKeyRequest 是 PUT /api/settings/api-key 的 body。
-type SettingsAPIKeyRequest struct {
-	APIKey string `json:"api_key"`
-}
-
-// SettingsAPIKeyHandler PUT /api/settings/api-key
-// 鉴权: RequireAdmin。专门改 api_key,因为它需要单独的安全处理(不能 mask,要走加密通道)。
-func SettingsAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPut {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	s := GetAdminStore()
-	if s == nil {
-		middleware.SendJSONError(w, http.StatusServiceUnavailable, "database not ready", "configuration_error", "db_not_ready")
-		return
-	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<10) // 1KB
-	var body SettingsAPIKeyRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		middleware.SendJSONError(w, http.StatusBadRequest, "invalid JSON body", "invalid_request_error", "bad_request")
-		return
-	}
-	key := strings.TrimSpace(body.APIKey)
-	if key == "" {
-		middleware.SendJSONError(w, http.StatusBadRequest, "api_key cannot be empty", "invalid_request_error", "missing_field")
-		return
-	}
-
-	if err := s.SettingsSet("api_key", key); err != nil {
-		log.Printf("[settings] api-key set: %v", err)
-		middleware.SendJSONError(w, http.StatusInternalServerError, "write api_key failed", "server_error", "db_write_failed")
-		return
-	}
-	if err := setting.LoadRuntimeConfig(s); err != nil {
-		log.Printf("[settings] reload after api-key: %v", err)
-		middleware.SendJSONError(w, http.StatusInternalServerError,
-			"api_key saved but runtime reload failed", "server_error", "reload_failed")
-		return
-	}
-	log.Printf("[settings] api_key updated, runtime reloaded")
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
 
 // SettingsAuthKeyRequest 是 PUT /api/settings/auth-key 的 body。

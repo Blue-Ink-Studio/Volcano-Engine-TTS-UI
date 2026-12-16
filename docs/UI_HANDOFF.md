@@ -1,3 +1,7 @@
+> **文档状态:已停止维护(历史稿)。** 本文描述的是 STAGE6「上游配置下放到渠道」之前的接口形态,
+> 其中 `api_key` / `default_resource_id` / `default_speaker` / `model` / setup token 等均已移除。
+> 现行契约以代码与 `docs/UPSTREAM_ADAPTER_GUIDE.md` 为准;下文仅作历史对照保留。
+
 # UI 外包 Handoff · 火山 TTS 管理后台
 
 > 历史文档。本文档描述的是**外包给 Codex 做视觉改造**那一次任务,目标是"现有功能完全不动, 只换皮"。
@@ -126,8 +130,7 @@ http.interceptors.response.use(r => r, err => {
 | DELETE | `/api/voices/{name}` | — | `{deleted, ok}` | 是 |
 | PATCH | `/api/voices/{name}/toggle` | `{enabled: bool}` | 更新后的 voice | 是 |
 | GET | `/api/settings` | — | 完整 settings 对象（见 3.3）| 是 |
-| PUT | `/api/settings` | 部分字段（`default_resource_id` / `default_speaker` / `default_format` / `sample_rate` / `model`）| `{ok, updated, updated_at}` | 是 |
-| PUT | `/api/settings/api-key` | `{api_key: string}` | `{ok}` | 是 |
+| PUT | `/api/settings` | 部分字段（`default_format` / `sample_rate` / `allow_register` / `init_balance`）| `{ok, updated, updated_at}` | 是 |
 | PUT | `/api/settings/auth-key` | `{auth_key: string}` | `{ok}` | 是 |
 | PUT | `/api/settings/cors` | `{allow_all?: bool, origins?: string}` | `{ok, allow_all, origins, cors_active}` | 是 |
 

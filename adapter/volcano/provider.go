@@ -156,45 +156,6 @@ func upstreamModelFor(resourceID, requested string) string {
 	return requested
 }
 
-// BuildRequest 把火山 Options 映射成归一化 provider.Request。
-// 阶段0使用:setting 继续构造 volcano.Options,再经此函数转成 provider.Request 交给主干,
-// 从而让 controller 不再依赖具体实现。
-// 阶段2(配置命名空间化)后,此函数被"直接构造 provider.Request"取代。
-func BuildRequest(opts Options) provider.Request {
-	req := provider.Request{
-		Text:       opts.Text,
-		VoiceKey:   opts.Speaker,
-		Model:      opts.Model,
-		SampleRate: opts.SampleRate,
-		Credentials: provider.Credentials{
-			APIKey: opts.APIKey,
-			Scope:  map[string]string{"resource_id": opts.ResourceID},
-		},
-		Extra: map[string]string{},
-	}
-	if opts.UID != "" && opts.UID != "uid" {
-		req.Extra["uid"] = opts.UID
-	}
-	if opts.BitRate != 0 {
-		req.Extra["bit_rate"] = strconv.Itoa(opts.BitRate)
-	}
-	if opts.LoudnessRate != 0 {
-		req.Extra["loudness_rate"] = strconv.Itoa(opts.LoudnessRate)
-	}
-	if opts.EnableSubtitle {
-		req.Extra["enable_subtitle"] = "1"
-	}
-	if opts.EnableTimestamp {
-		req.Extra["enable_timestamp"] = "1"
-	}
-	if opts.Additions != nil && !opts.Additions.IsZero() {
-		if b, err := json.Marshal(opts.Additions); err == nil {
-			req.Extra["additions"] = string(b)
-		}
-	}
-	return req
-}
-
 // init 注册火山 provider。主干经 provider.Get("volcano") 取用,新增上游不改主干。
 func init() {
 	provider.Register(New())

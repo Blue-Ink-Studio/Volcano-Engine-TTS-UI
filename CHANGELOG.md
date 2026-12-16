@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### 清理:设置接口与适配器的死代码
+
+上游凭证 / 资源 ID / 模型这些配置早已下放到渠道与音色,但设置接口还在收、还在存:
+
+- `GET /api/settings` 不再返回 `api_key` / `api_key_set` / `default_resource_id` /
+  `default_speaker` / `model` / `model_type` / `explicit_language` / `enable_subtitle`
+  —— 这些字段运行时没有任何读取点,继续返回只会让调用方以为改了有用
+- `PUT /api/settings` 同步收窄为 `default_format` / `sample_rate` / `allow_register` /
+  `init_balance`;老脚本仍提交旧键时由 JSON 解码器静默忽略,不会让整次保存失败
+- 删除 `PUT /api/settings/api-key` 与 `PUT /api/admin/settings/api-key` 两个端点
+  (只为写一个没人读的 `api_key`,改成渠道凭据后完全冗余)
+- 删除 `adapter/volcano.BuildRequest`:STAGE6 之后无任何调用者的过渡函数
+- `docs/UI_HANDOFF.md` 标注为历史稿,并同步 `/api/settings` 的字段范围
+
+
 ### 火山适配器:明确支持「普通 TTS」与「声音复刻」两条线路
 
 此前默认值、文案与请求组装都把火山当成"复刻专用":
