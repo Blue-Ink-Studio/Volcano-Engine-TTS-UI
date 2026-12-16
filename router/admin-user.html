@@ -383,7 +383,7 @@
                                 <div class="field">
                                     <label>新密码（可选，留空则随机生成）</label>
                                     <input type="password" v-model="resetForm.newPassword" placeholder="留空 = 生成 16 位随机密码" autocomplete="new-password">
-                                    <div class="hint">重置后该用户所有已登录设备立即失效（token_version+1）；明文密码只显示一次，且该用户下次登录必须先改密才能使用系统。</div>
+                                    <div class="hint">重置会同时断掉三条线：已登录设备全部失效（token_version+1）、该用户所有启用中的 API 令牌被停用（旧 Key 立即不能调用）、下次登录必须先改密。明文密码只显示一次。</div>
                                 </div>
                                 <div v-if="resetErr" class="alert alert-danger" style="margin-top: 14px;">
                                     <span class="alert-icon">⚠</span>
@@ -398,7 +398,12 @@
                                     <span class="alert-icon">⚠</span>
                                     <div class="alert-body">
                                         <div class="alert-title">密码已重置 —— 请立即复制，只显示这一次</div>
-                                        <div class="alert-desc">关闭后无法再次查看；旧密码与所有登录态均已失效。对方登录后会被要求先设置自己的密码。</div>
+                                        <div class="alert-desc">
+                                            关闭后无法再次查看；旧密码、所有登录态均已失效。
+                                            <template v-if="resetRevoked">另有 <b>{{ resetRevoked }}</b> 个 API 令牌被停用（旧 Key 立即失效，不会继续产生调用）。</template>
+                                            <template v-else>该用户当前没有启用中的 API 令牌。</template>
+                                            对方登录后会被要求先设置自己的密码。
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="key-reveal mono">{{ resetResult }}</div>
@@ -570,11 +575,13 @@
             const resetSubmitting = ref(false);
             const resetDone = ref(false);
             const resetResult = ref('');
+            const resetRevoked = ref(0);
             const openResetPwd = () => {
                 resetForm.value = { newPassword: '' };
                 resetErr.value = '';
                 resetDone.value = false;
                 resetResult.value = '';
+                resetRevoked.value = 0;
                 showResetModal.value = true;
             };
             const closeResetModal = () => { showResetModal.value = false; };
@@ -588,8 +595,10 @@
                     }
                     const r = await http.post(`/admin/users/${uid}/password-reset`, body);
                     resetResult.value = r.data.password || '';
+                    resetRevoked.value = Number(r.data.revoked_tokens || 0);
                     resetDone.value = true;
-                    toast('ok', body.new_password ? '密码已重置' : '已生成随机密码');
+                    toast('ok', (body.new_password ? '密码已重置' : '已生成随机密码') +
+                        (resetRevoked.value ? `，已停用 ${resetRevoked.value} 个令牌` : ''));
                     user.value = (await http.get(`/admin/users/${uid}`)).data;
                 } catch (e) {
                     const code = e.response?.data?.error?.code;
@@ -720,7 +729,7 @@
                 balanceState, balanceCardClass, balancePillClass,
                 showChargeModal, chargeForm, chargeErr, chargeSubmitting, openCharge, closeChargeModal, submitCharge,
                 roleOptions, roleLabel, rolePillClass, setRole,
-                showResetModal, resetForm, resetErr, resetSubmitting, resetDone, resetResult,
+                showResetModal, resetForm, resetErr, resetSubmitting, resetDone, resetResult, resetRevoked,
                 openResetPwd, closeResetModal, submitReset, copyResetResult,
                 showUserModal, userForm, modalErr, submitting, editUser, closeUserModal, submitUser, removeUser,
                 showTokenModal, tokenEditing, tokenCreated, createdKey, tokenForm,

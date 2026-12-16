@@ -538,3 +538,21 @@ func (s *Store) TokenDeleteOwned(id, userID int64) error {
 	}
 	return nil
 }
+
+// TokenDisableAllForUser 停用某用户名下**所有启用中的**令牌(status 1→2),返回停用条数。
+//
+// 用途:管理员重置密码时连带吊销。密码泄露后管理员救急重置,如果旧令牌还能跑量,
+// 这次重置等于没做 —— 会话线(JWT)和业务线(tokens)是两套凭据,必须一起断。
+//
+// 不删行:保留令牌记录,后续管理员/用户仍能在列表里看到"被停用"的历史,
+// 也便于对账(已产生的 usage 仍挂在 token_id 上)。
+func (s *Store) TokenDisableAllForUser(userID int64) (int64, error) {
+	res, err := s.db.Exec(`
+		UPDATE tokens SET status = 2, updated_at = datetime('now')
+		WHERE user_id = ? AND status = 1`, userID)
+	if err != nil {
+		return 0, fmt.Errorf("store: disable tokens for user=%d: %w", userID, err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}

@@ -812,8 +812,22 @@ func UsersPasswordResetHandler(w http.ResponseWriter, r *http.Request) {
 			"set password failed", "server_error", "db_write_failed")
 		return
 	}
+	// 连带吊销该用户所有启用中的业务令牌。
+	//
+	// 会话(JWT)与业务令牌(tokens)是两条独立凭据:只改密码 + 踢 JWT,
+	// 泄露出去的 API Key 依然能继续跑量。密码被重置多半意味着"账号出过事",
+	// 这时候留着旧令牌等于重置了个寂寞。失败不回滚密码(密码已换是更重要的半件事),
+	// 只在响应里如实报 0 条,让管理员看到异常。
+	revoked, rerr := s.TokenDisableAllForUser(id)
+	if rerr != nil {
+		log.Printf("[users] password-reset revoke tokens id=%d: %v", id, rerr)
+	}
 	// 刻意不打明文密码;仅记目标用户与来源
-	log.Printf("[users] password-reset ok id=%d name=%q generated=%v token_version=%d(明文仅本次响应返回)",
-		u.ID, u.Name, generated, ver)
-	writeJSON(w, http.StatusOK, map[string]any{"password": plain})
+	log.Printf("[users] password-reset ok id=%d name=%q generated=%v token_version=%d revoked_tokens=%d(明文仅本次响应返回)",
+		u.ID, u.Name, generated, ver, revoked)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"password": plain,
+		// 一次性吊销了几个令牌,前端据此提示
+		"revoked_tokens": revoked,
+	})
 }

@@ -105,3 +105,63 @@ func TestStage8SetPasswordWithForce(t *testing.T) {
 		t.Fatal("管理员重置密码后应重新要求改密")
 	}
 }
+
+// TestStage8ResetRevokesTokens 覆盖"重置密码连带吊销令牌":旧 Key 不能继续跑量。
+func TestStage8ResetRevokesTokens(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "stage8-tokens.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+
+	uid, err := s.UserInsert(User{Name: "erin", PasswordHash: "h", ForcePWChange: true})
+	if err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	other, err := s.UserInsert(User{Name: "frank"})
+	if err != nil {
+		t.Fatalf("insert other: %v", err)
+	}
+	// 两条启用 + 一条本来就停用(用于确认只动 1)
+	for i := 0; i < 2; i++ {
+		if _, err := s.TokenInsert(Token{UserID: uid, Name: "t", KeyHash: "k" + string(rune('a'+i)), Status: 1}); err != nil {
+			t.Fatalf("insert token: %v", err)
+		}
+	}
+	if _, err := s.TokenInsert(Token{UserID: uid, Name: "t2", KeyHash: "kc", Status: 2}); err != nil {
+		t.Fatalf("insert disabled token: %v", err)
+	}
+	if _, err := s.TokenInsert(Token{UserID: other, Name: "o", KeyHash: "kd", Status: 1}); err != nil {
+		t.Fatalf("insert other token: %v", err)
+	}
+
+	n, err := s.TokenDisableAllForUser(uid)
+	if err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("应停用 2 条启用中的令牌,实际 %d", n)
+	}
+	var enabled int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM tokens WHERE user_id = ? AND status = 1`, uid).Scan(&enabled); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if enabled != 0 {
+		t.Fatalf("该用户仍有 %d 条启用中的令牌", enabled)
+	}
+	// 别人的令牌不受影响
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM tokens WHERE user_id = ? AND status = 1`, other).Scan(&enabled); err != nil {
+		t.Fatalf("count other: %v", err)
+	}
+	if enabled != 1 {
+		t.Fatalf("不该影响其它用户的令牌,实际启用 %d", enabled)
+	}
+	// 行不删:历史仍在
+	var total int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM tokens WHERE user_id = ?`, uid).Scan(&total); err != nil {
+		t.Fatalf("count total: %v", err)
+	}
+	if total != 3 {
+		t.Fatalf("令牌行不应被删除,实际 %d", total)
+	}
+}
