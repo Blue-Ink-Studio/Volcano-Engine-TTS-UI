@@ -301,20 +301,13 @@ func OpenaiTTSHandler(w http.ResponseWriter, r *http.Request) {
 	// 三个 model 的流向(契约 §6)必须分清:
 	//   - 对外 model = ch.Name      → usage.model / 日志 / 响应(记在 publicModel)
 	//   - 上游 model = v.Model      → ttsReq.Model(空则由 adapter 用自己的默认值,G6)
-	//   - 火山复刻 model = settings.model → 通过 Request.Extra["model"] 透传
+	//   - 资源 ID = 渠道凭据 scope.resource_id(音色级副本 STAGE7 已删除)
 	creds, credErr := unmarshalCredentials(ch.CredentialsJSON)
 	if credErr != nil {
 		log.Printf("警告: 渠道凭据损坏 channel_id=%d - 错误=%v", ch.ID, credErr)
 		middleware.SendJSONError(w, http.StatusServiceUnavailable,
 			"channel credentials corrupted", "configuration_error", "channel_credentials_invalid")
 		return
-	}
-	if v.ResourceID != "" {
-		// 火山需要 resource_id;其它 provider 会忽略 Scope(A4)。
-		if creds.Scope == nil {
-			creds.Scope = map[string]string{}
-		}
-		creds.Scope["resource_id"] = v.ResourceID
 	}
 
 	publicModel := ch.Name
@@ -331,7 +324,7 @@ func OpenaiTTSHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("[tts] 命中 model=%s channel_id=%d provider=%s voice=%s (speaker=%s resource=%s upstream_model=%s) - 客户端=%s",
 		publicModel, ch.ID, ch.Provider, voiceName,
-		telemetry.MaskSpeaker(v.Speaker), telemetry.MaskResourceID(v.ResourceID), v.Model,
+		telemetry.MaskSpeaker(v.Speaker), telemetry.MaskResourceID(creds.Scope["resource_id"]), v.Model,
 		middleware.GetClientIP(r))
 
 	// ===== 阶段 3b:配额预扣 =====

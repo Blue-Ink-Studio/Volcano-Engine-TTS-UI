@@ -37,7 +37,9 @@ import (
 //	7 → STAGE6 多服务商聚合(渠道即模型):
 //	    voices **重建**(去掉表级 UNIQUE(name)、新增 channel_id、复合唯一 (channel_id,name))、
 //	    channels 补 default_voice、废弃 settings.default_speaker、清空历史音色
-const schemaVersion = 7
+//	8 → 删除 voices.resource_id:资源 ID 归渠道凭据(scope.resource_id),
+//	    音色级那一份从未是事实来源,却会在请求路径上覆盖渠道配置(见 tts.go)
+const schemaVersion = 8
 
 // stage5SchemaVersion 是引入「is_admin → role 一次性回填」的那个版本号。
 //
@@ -52,6 +54,10 @@ const stage5SchemaVersion = 6
 // 同样必须钉死在 7(引入时的版本),而不是引用 schemaVersion ——
 // 将来升到 8 时若用 schemaVersion 做门控,重建会**再次执行并清空音色**。
 const stage6SchemaVersion = 7
+
+// stage7SchemaVersion 是删除「音色级 resource_id」的那个版本号。
+// 同样钉死在 8,避免将来升版本时重复执行(重复 DROP COLUMN 会报错)。
+const stage7SchemaVersion = 8
 
 // Store 是 SQLite 访问层的统一入口;所有 settings/voices 操作都通过它。
 type Store struct {
@@ -180,7 +186,6 @@ func (s *Store) migrate() error {
 			channel_id  INTEGER,
 			name        TEXT NOT NULL,
 			speaker     TEXT NOT NULL,
-			resource_id TEXT NOT NULL DEFAULT '',
 			model       TEXT DEFAULT '',
 			language    TEXT DEFAULT '',
 			description TEXT DEFAULT '',
@@ -489,6 +494,18 @@ func (s *Store) migrate() error {
 		}
 	}
 
+	// ===== 删除音色级 resource_id(STAGE7)=====
+	//
+	// 资源 ID 的唯一事实来源是渠道凭据 scope.resource_id;音色上那一列是
+	// STAGE6 之前的遗留,却在 controller/tts.go 里被用来**覆盖**渠道配置 ——
+	// 老音色带着 seed-icl-2.0 会把已改成普通线路的渠道打回复刻线路,
+	// 上游直接 55000000 resource ID is mismatched。整列删掉,断掉这条路。
+	if curVersion < stage7SchemaVersion {
+		if err := s.dropVoiceResourceIDColumn(); err != nil {
+			log.Printf("[store] WARN: 删除 voices.resource_id 失败,不阻断启动(下次启动重跑): %v", err)
+		}
+	}
+
 	// 版本记账(与回填的原子标记互为兜底;此处 INSERT OR IGNORE 幂等)。
 	if _, err := s.db.Exec(`
 		INSERT OR IGNORE INTO schema_version (version) VALUES (?)`, schemaVersion); err != nil {
@@ -508,7 +525,6 @@ const newVoicesDDL = `CREATE TABLE voices_new (
 	channel_id  INTEGER,
 	name        TEXT NOT NULL,
 	speaker     TEXT NOT NULL,
-	resource_id TEXT NOT NULL DEFAULT '',
 	model       TEXT DEFAULT '',
 	language    TEXT DEFAULT '',
 	description TEXT DEFAULT '',
@@ -516,6 +532,44 @@ const newVoicesDDL = `CREATE TABLE voices_new (
 	created_at  TEXT NOT NULL DEFAULT (datetime('now')),
 	updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 )`
+
+// dropVoiceResourceIDColumn 是 7→8 的迁移:删除 voices.resource_id。
+//
+// 先查 pragma 再 DROP:全新库的基表 DDL 已经不含该列,直接 DROP 会报
+// "no such column";查一下既省日志噪音,也让重复执行变成幂等。
+func (s *Store) dropVoiceResourceIDColumn() error {
+	rows, err := s.db.Query(`PRAGMA table_info(voices)`)
+	if err != nil {
+		return fmt.Errorf("store: stage7 pragma voices: %w", err)
+	}
+	has := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("store: stage7 scan pragma: %w", err)
+		}
+		if name == "resource_id" {
+			has = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("store: stage7 pragma rows: %w", err)
+	}
+	rows.Close()
+	if !has {
+		return nil
+	}
+	if _, err := s.db.Exec(`ALTER TABLE voices DROP COLUMN resource_id`); err != nil {
+		return fmt.Errorf("store: stage7 drop voices.resource_id: %w", err)
+	}
+	log.Printf("[store] STAGE7: 已删除 voices.resource_id(资源 ID 归渠道凭据)")
+	return nil
+}
 
 // applyStage6Migration 是 6→7 的**一次性**迁移,单事务完成四件事:
 //

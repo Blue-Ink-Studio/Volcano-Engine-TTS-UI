@@ -83,7 +83,7 @@ func main() {
 
 	// 4. voices
 	fmt.Println("\n=== voices ===")
-	rows, err = conn.Query(`SELECT id, name, speaker, resource_id, model, language, description, enabled, created_at, updated_at FROM voices ORDER BY id`)
+	rows, err = conn.Query(`SELECT id, name, speaker, model, language, description, enabled, created_at, updated_at FROM voices ORDER BY id`)
 	if err != nil {
 		fmt.Printf("  err: %v\n", err)
 	} else {
@@ -91,15 +91,15 @@ func main() {
 		for rows.Next() {
 			count++
 			var id int64
-			var name, speaker, resourceID, model, lang, desc, created, updated string
+			var name, speaker, model, lang, desc, created, updated string
 			var enabled int
-			_ = rows.Scan(&id, &name, &speaker, &resourceID, &model, &lang, &desc, &enabled, &created, &updated)
+			_ = rows.Scan(&id, &name, &speaker, &model, &lang, &desc, &enabled, &created, &updated)
 			en := "true"
 			if enabled == 0 {
 				en = "false"
 			}
-			fmt.Printf("  [%d] name=%s\n      speaker=%s\n      resource_id=%s\n      model=%s\n      lang=%s enabled=%s\n      created=%s updated=%s\n",
-				id, name, speaker, resourceID, model, lang, en, created, updated)
+			fmt.Printf("  [%d] name=%s\n      speaker=%s\n      model=%s\n      lang=%s enabled=%s\n      created=%s updated=%s\n",
+				id, name, speaker, model, lang, en, created, updated)
 			if desc != "" {
 				fmt.Printf("      desc: %s\n", desc)
 			}

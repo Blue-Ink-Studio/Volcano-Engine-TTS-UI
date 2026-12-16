@@ -61,7 +61,9 @@ func TestStage6VoicesRebuildRemovesGlobalUnique(t *testing.T) {
 		t.Fatalf("insert legacy voice: %v", err)
 	}
 	// 退版本 + 删掉 STAGE6 的新索引/新列痕迹
-	if _, err := s.DB().Exec(`DELETE FROM schema_version WHERE version = ?`, stage6SchemaVersion); err != nil {
+	// 清空版本表(不是只删 7):schemaVersion 已升到 8,库里记的是 8,
+	// 只删 7 会让 MAX(version) 仍 >= 7,重建被门控跳过。
+	if _, err := s.DB().Exec(`DELETE FROM schema_version`); err != nil {
 		t.Fatalf("rewind version: %v", err)
 	}
 	if _, err := s.DB().Exec(`DROP INDEX IF EXISTS idx_voices_channel_name`); err != nil {
@@ -88,8 +90,8 @@ func TestStage6VoicesRebuildRemovesGlobalUnique(t *testing.T) {
 	}
 
 	// 3b) 版本应记为 7
-	if got := s2.currentSchemaVersion(); got != stage6SchemaVersion {
-		t.Fatalf("schema_version = %d, want %d", got, stage6SchemaVersion)
+	if got := s2.currentSchemaVersion(); got != schemaVersion {
+		t.Fatalf("schema_version = %d, want %d", got, schemaVersion)
 	}
 
 	// 3c) 建两个渠道,同名单个音色 —— 必须都能建(表级 UNIQUE 已解除)

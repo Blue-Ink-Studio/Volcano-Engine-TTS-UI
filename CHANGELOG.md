@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+### 删除 voices.resource_id:资源 ID 只归渠道凭据(schema v8)
+
+这一列不只是"遗留展示",它还在**请求路径上覆盖渠道配置**:
+`controller/tts.go` 里 `if v.ResourceID != "" { creds.Scope["resource_id"] = v.ResourceID }`。
+STAGE6 把资源 ID 移到渠道凭据后,这句话变成:老音色里的 `seed-icl-2.0` 永远压过
+渠道凭据里新填的 `seed-tts-2.0`,渠道改成普通线路也会被打回复刻线路,上游 55000000。
+
+- 删除该覆盖(连同渠道测活时同款逻辑):资源 ID 只从渠道凭据读
+- schema v8:`ALTER TABLE voices DROP COLUMN resource_id`,版本门控 + 先查 pragma,
+  容错成幂等;删列不清数据(音色行保留)
+- 连带删除:`store.Voice.ResourceID`、`VoiceInsert/VoiceUpdate` 读写、
+  `AdminVoiceCreateRequest.resource_id`、`VoiceSpec.ResourceIDLabel`、
+  音色页「资源 / 遗留」列与表单字段、`cmd/dumpdb` 的该列、废弃的
+  `store.GetVoiceForTTS`(setting 接口早已不需要它)
+- 测试:补 STAGE7 两条回归(删列后音色仍在、新写入不再需要该字段);
+  修正 STAGE6 的版本回退写法(原来只删 7,库里记的是 8 会跳过重建)
+
+
 ### 清理:设置接口与适配器的死代码
 
 上游凭证 / 资源 ID / 模型这些配置早已下放到渠道与音色,但设置接口还在收、还在存:

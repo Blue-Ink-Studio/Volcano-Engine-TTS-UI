@@ -792,12 +792,6 @@ func ChannelsTestHandler(w http.ResponseWriter, r *http.Request) {
 		if v, vErr := s.VoiceResolve(sc.ID, probeVoice); vErr == nil {
 			tmpl.VoiceKey = v.Speaker
 			tmpl.Model = v.Model
-			if v.ResourceID != "" {
-				if tmpl.Credentials.Scope == nil {
-					tmpl.Credentials.Scope = map[string]string{}
-				}
-				tmpl.Credentials.Scope["resource_id"] = v.ResourceID
-			}
 		}
 	}
 	tmpl.Credentials = rc.Credentials

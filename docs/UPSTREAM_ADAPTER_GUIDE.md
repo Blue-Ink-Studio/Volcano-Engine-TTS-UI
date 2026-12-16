@@ -361,8 +361,8 @@ type VoiceSpec struct {
     ModelLabel       string // 非空才显示模型字段;OpenAI/Azure 由渠道名承担模型
     ModelPlaceholder string
     ModelDefault     string // 选中渠道时自动预填
-    ResourceIDLabel  string // 非空才显示音色级资源 ID(历史火山形态,STAGE6 后默认不显示)
     LanguageHint     string // 语言字段占位提示
+    // 注:STAGE7 起没有"音色级资源 ID" —— 资源 ID 只属于渠道凭据
 }
 ```
 
@@ -386,12 +386,11 @@ type VoiceSpec struct {
 
 - 选中渠道 → 取该渠道 provider 的 spec → 标签、占位、帮助文字全部跟着变;
 - `model_label` 为空 → 不渲染模型字段,提交时 `model` 传空串;
-- `resource_id_label` 为空 → 不渲染资源 ID,提交时 `resource_id` 传空串
-  (避免给非火山渠道写进一份永远用不到的遗留值);
 - 必填校验提示用的是 spec 里的中文标签,不是键名。
 
-**资源 ID 的归属已经变了**:STAGE6 起它在渠道凭据里(`scope.resource_id`),
-音色级的那一列只为历史数据保留(列表里标为「资源 / 遗留」)。
+**资源 ID 只属于渠道凭据**(`scope.resource_id`)。音色级那一列在 STAGE7 已整列删除:
+它曾是请求路径上的**覆盖源**,老音色带着 `seed-icl-2.0` 会把已改成普通线路的渠道
+打回复刻线路,上游直接 55000000。
 
 补充:火山 v3 的 `/api/v3/tts/unidirectional` **同时**承载语音合成大模型与声音复刻大模型,
 namespace 都是 `UnidirectionalTTS`,区别只在 `X-Api-Resource-Id`(`seed-tts-2.0` / `seed-icl-2.0`)。
@@ -595,8 +594,8 @@ GetVoiceForTTS(name string) (providerName, speakerID, model string, vendorParams
    哪项是密钥、每项去哪儿抄。**不要改前端,也不要在前端写任何厂商键名**
 9. 必填项会在建渠道时被 `provider.ValidateConfig` 校验,缺失返回 400 `missing_config`;
    `/health` 与启动摘要沿用同一份清单,不要另写一套
-9b. 实现 `VoiceSpec()` 声明音色字段形状(见 §3.4):标识叫什么、要不要模型、
-   要不要音色级资源 ID。同样**不要改前端**
+9b. 实现 `VoiceSpec()` 声明音色字段形状(见 §3.4):标识叫什么、要不要模型。
+   同样**不要改前端**
 
 **验收**
 

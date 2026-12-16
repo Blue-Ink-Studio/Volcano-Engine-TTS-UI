@@ -161,12 +161,12 @@ func AdminVoicesListHandler(w http.ResponseWriter, r *http.Request) {
 
 // AdminVoiceCreateRequest 是 POST /api/voices 的 body。
 //
-// STAGE6:必须带 channel_id(音色归属渠道)。resource_id 改为可选(非火山渠道没有)。
+// STAGE6:必须带 channel_id(音色归属渠道)。STAGE7:音色不再持有 resource_id,
+// 资源 ID 由渠道凭据声明(scope.resource_id)。
 type AdminVoiceCreateRequest struct {
 	ChannelID   int64  `json:"channel_id"`
 	Name        string `json:"name"`
 	Speaker     string `json:"speaker"`
-	ResourceID  string `json:"resource_id"`
 	Model       string `json:"model"`
 	Language    string `json:"language"`
 	Description string `json:"description"`
@@ -221,7 +221,6 @@ func AdminVoiceCreateHandler(w http.ResponseWriter, r *http.Request) {
 		ChannelID:   &chID,
 		Name:        body.Name,
 		Speaker:     body.Speaker,
-		ResourceID:  body.ResourceID,
 		Model:       body.Model,
 		Language:    body.Language,
 		Description: body.Description,

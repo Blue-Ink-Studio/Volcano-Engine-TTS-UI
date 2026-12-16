@@ -26,7 +26,6 @@ type Voice struct {
 	ChannelName string `json:"channel_name,omitempty"`
 	Name        string `json:"name"`
 	Speaker     string `json:"speaker"`
-	ResourceID  string `json:"resource_id"`
 	Model       string `json:"model"`
 	Language    string `json:"language"`
 	Description string `json:"description"`
@@ -59,7 +58,7 @@ var ErrInvalid = errors.New("store: voice invalid")
 var voiceNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 // voiceColumns 是 voices 的读取列(带渠道名 JOIN 供展示)。
-const voiceColumns = `v.id, v.channel_id, COALESCE(c.name,''), v.name, v.speaker, v.resource_id,
+const voiceColumns = `v.id, v.channel_id, COALESCE(c.name,''), v.name, v.speaker,
 	v.model, v.language, v.description, v.enabled, v.created_at, v.updated_at`
 
 // VoiceList 列出所有音色;includeDisabled=false 时只返回 enabled=1。
@@ -149,23 +148,6 @@ func (s *Store) VoiceGetByName(name string) (*Voice, error) {
 	return &v, nil
 }
 
-// GetVoiceForTTS 实现 setting.Store 接口,返 voice 行的 TTS 关键字段。
-//   - found=false: voice 不存在(ErrNotFound 翻译为 found=false)
-//   - err != nil:  真错误(db 失败等)
-//
-// 这个方法存在是为了让 *Store 满足 setting.Store 接口,且不引起
-// setting → store → setting 循环 import。
-func (s *Store) GetVoiceForTTS(name string) (speaker, resourceID, model string, found bool, err error) {
-	v, err := s.VoiceGetByName(name)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return "", "", "", false, nil
-		}
-		return "", "", "", false, err
-	}
-	return v.Speaker, v.ResourceID, v.Model, true, nil
-}
-
 // VoiceInsert 新增音色;name 冲突返回 ErrDuplicate。
 // 客户端输入错误(name 格式 / 必填字段缺失)返回 wrap ErrInvalid 的 error;
 // 服务端错误(DB 失败等)不被 wrap,controller 用 errors.Is 区分。
@@ -173,7 +155,6 @@ func (s *Store) GetVoiceForTTS(name string) (speaker, resourceID, model string, 
 func (s *Store) VoiceInsert(v Voice) (int64, error) {
 	v.Name = strings.TrimSpace(v.Name)
 	v.Speaker = strings.TrimSpace(v.Speaker)
-	v.ResourceID = strings.TrimSpace(v.ResourceID)
 	v.Model = strings.TrimSpace(v.Model)
 	v.Language = strings.TrimSpace(v.Language)
 	v.Description = strings.TrimSpace(v.Description)
@@ -195,13 +176,12 @@ func (s *Store) VoiceInsert(v Voice) (int64, error) {
 	if v.Speaker == "" {
 		return 0, fmt.Errorf("%w: speaker is required", ErrInvalid)
 	}
-	// STAGE6(A4):resource_id 允许为空 —— OpenAI/Azure 渠道没有这个维度。
-	// 旧版这里强制非空,会把非火山渠道逼成"塞个假 resource_id"。
+	// STAGE7:资源 ID 已在渠道凭据里(scope.resource_id),音色不再持有自己的副本。
 
 	res, err := s.db.Exec(`
-		INSERT INTO voices (channel_id, name, speaker, resource_id, model, language, description, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
-		*v.ChannelID, v.Name, v.Speaker, v.ResourceID, v.Model, v.Language, v.Description, boolToInt(v.Enabled))
+		INSERT INTO voices (channel_id, name, speaker, model, language, description, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+		*v.ChannelID, v.Name, v.Speaker, v.Model, v.Language, v.Description, boolToInt(v.Enabled))
 	if err != nil {
 		if isUniqueViolation(err) {
 			return 0, ErrDuplicate
@@ -230,7 +210,6 @@ func (s *Store) VoiceInsert(v Voice) (int64, error) {
 func (s *Store) VoiceUpdate(v Voice) error {
 	v.Name = strings.TrimSpace(v.Name)
 	v.Speaker = strings.TrimSpace(v.Speaker)
-	v.ResourceID = strings.TrimSpace(v.ResourceID)
 	v.Model = strings.TrimSpace(v.Model)
 	v.Language = strings.TrimSpace(v.Language)
 	v.Description = strings.TrimSpace(v.Description)
@@ -291,9 +270,9 @@ func (s *Store) VoiceUpdate(v Voice) error {
 
 	// 3. UPDATE voice
 	res, err := tx.Exec(`
-		UPDATE voices SET channel_id=?, name=?, speaker=?, resource_id=?, model=?, language=?, description=?, enabled=?, updated_at=datetime('now')
+		UPDATE voices SET channel_id=?, name=?, speaker=?, model=?, language=?, description=?, enabled=?, updated_at=datetime('now')
 		WHERE id = ?`,
-		*v.ChannelID, v.Name, v.Speaker, v.ResourceID, v.Model, v.Language, v.Description,
+		*v.ChannelID, v.Name, v.Speaker, v.Model, v.Language, v.Description,
 		boolToInt(v.Enabled), v.ID)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -402,7 +381,7 @@ func scanVoice(r scanner) (Voice, error) {
 	var v Voice
 	var channelID sql.NullInt64
 	var enabled int
-	err := r.Scan(&v.ID, &channelID, &v.ChannelName, &v.Name, &v.Speaker, &v.ResourceID,
+	err := r.Scan(&v.ID, &channelID, &v.ChannelName, &v.Name, &v.Speaker,
 		&v.Model, &v.Language, &v.Description, &enabled, &v.CreatedAt, &v.UpdatedAt)
 	if err != nil {
 		return v, err

@@ -5,8 +5,8 @@
 // voice 全名(zh-CN-XiaoxiaoNeural)。前端写死这些,新增上游就得改页面。
 //
 // 本文件把"音色坐标系"从后端声明出来:前端只按 KeyLabel/Placeholder 渲染,
-// 按 ModelLabel 决定显不显示模型字段,按 ResourceIDLabel 决定显不显示
-// 音色级资源 ID(渠道凭据里已有 resource_id 后,这个字段基本只剩历史兼容)。
+// 按 ModelLabel 决定显不显示模型字段。
+// 音色级资源 ID 已随 STAGE7 整体删除 —— 资源 ID 只属于渠道凭据。
 package provider
 
 // VoiceSpec 描述一个上游的"音色"长什么样。
@@ -25,9 +25,6 @@ type VoiceSpec struct {
 	// ModelPlaceholder / ModelDefault 配合 ModelLabel 使用。
 	ModelPlaceholder string `json:"model_placeholder,omitempty"`
 	ModelDefault     string `json:"model_default,omitempty"`
-	// ResourceIDLabel 非空时前端显示音色级资源 ID(历史火山形态)。
-	// STAGE6 之后资源 ID 属于渠道凭据,这里默认留空。
-	ResourceIDLabel string `json:"resource_id_label,omitempty"`
 	// LanguageHint 是语言字段的占位提示,如 "zh / en / ja"。
 	LanguageHint string `json:"language_hint,omitempty"`
 }

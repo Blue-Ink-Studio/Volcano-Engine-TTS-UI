@@ -48,7 +48,7 @@
                                 <span class="search-icon">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.4-4.4"/></svg>
                                 </span>
-                                <input v-model="voiceSearch" placeholder="搜索名称、Speaker 或资源 ID" aria-label="搜索音色">
+                                <input v-model="voiceSearch" placeholder="搜索名称或 Speaker" aria-label="搜索音色">
                             </div>
                             <select v-model="channelFilter" class="filter-select" aria-label="按渠道筛选">
                                 <option :value="null">全部渠道</option>
@@ -79,7 +79,6 @@
                                         <th>Voice / 名称</th>
                                         <th>Channel / 渠道</th>
                                         <th>上游标识</th>
-                                        <th>资源 / 遗留</th>
                                         <th>模型</th>
                                         <th>Status / 状态</th>
                                         <th class="th-actions">Actions</th>
@@ -99,7 +98,6 @@
                                         </td>
                                         <td data-label="渠道"><span class="pill pill-accent" v-if="v.channel_name">{{ v.channel_name }}</span><span class="text-mute" v-else>未归属</span></td>
                                         <td data-label="上游标识"><span class="code-chip" :title="v.speaker">{{ v.speaker }}</span></td>
-                                        <td data-label="资源(遗留)"><span class="code-chip" :title="v.resource_id">{{ v.resource_id }}</span></td>
                                         <td data-label="模型"><span class="mono text-dim">{{ v.model || '—' }}</span></td>
                                         <td data-label="状态">
                                             <span class="pill" :class="v.enabled ? 'pill-success' : 'pill-mute'">
@@ -179,10 +177,6 @@
                                     <label>{{ formSpec.model_label }}</label>
                                     <input v-model="form.model" :placeholder="formSpec.model_placeholder || ''" class="mono">
                                 </div>
-                                <div v-if="formSpec.resource_id_label" class="field">
-                                    <label>{{ formSpec.resource_id_label }}</label>
-                                    <input v-model="form.resource_id" placeholder="留空则用渠道凭据" class="mono">
-                                </div>
                                 <div class="field">
                                     <label>语言</label>
                                     <input v-model="form.language" :placeholder="formSpec.language_hint || 'zh / en / ja'" class="mono">
@@ -233,7 +227,7 @@
                     if (!q) return true;
                     return (v.name || '').toLowerCase().includes(q)
                         || (v.speaker || '').toLowerCase().includes(q)
-                        || (v.resource_id || '').toLowerCase().includes(q)
+
                         || (v.channel_name || '').toLowerCase().includes(q);
                 });
             });
@@ -256,7 +250,7 @@
             const formSpec = computed(() => voiceSpecs.value[formProvider.value]
                 || { key_label: '音色标识', key_placeholder: '上游音色 ID', language_hint: 'zh / en / ja' });
 
-            const emptyForm = () => ({ channel_id: 0, name: '', speaker: '', resource_id: '', model: '', language: '', description: '' });
+            const emptyForm = () => ({ channel_id: 0, name: '', speaker: '', model: '', language: '', description: '' });
             const form = ref(emptyForm());
 
             const loadOverview = async () => {
@@ -299,7 +293,6 @@
                         name: form.value.name.trim(),
                         speaker: form.value.speaker.trim(),
                         // 未声明的字段一律留空，避免给非火山渠道塞进去无意义的资源 ID/模型
-                        resource_id: formSpec.value.resource_id_label ? (form.value.resource_id || '').trim() : '',
                         model: formSpec.value.model_label ? (form.value.model || '').trim() : '',
                         language: (form.value.language || '').trim(),
                         description: (form.value.description || '').trim(),
