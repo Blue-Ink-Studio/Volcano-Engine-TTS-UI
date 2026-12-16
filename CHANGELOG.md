@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 移动端补上登出入口:底栏加「登出」项
+
+窄屏(`≤760px`)下 `admin.css` 会把 `.sidebar-foot` 整块隐藏,而刷新/登出按钮恰好
+住在里面 —— 手机上进得去出不来,只能清浏览器数据。自助门户的 `.sidebar-foot` 同病。
+
+- 管理端与门户底栏各加一个 `nav-mobile-only` 项(登出/退出),桌面端 `display:none`,
+  窄屏 `display:flex` 并带一道左侧细分隔线;点击走原有 `clearKey()` / `logout()`,
+  不做第二套登出逻辑
+- 底栏从 7 项变 8 项后 320/360 窄机会把「仪表盘」拆成两行,故给文案 `nowrap`,
+  并在 `≤390px` 收紧内边距/字号/图标(17px),实测 390 与 320 均单行不挤
+- 实测:点底栏「登出」落到 `/dashboard/login`,再访问 `/dashboard` 被弹回
+  `/login?next=%2Fdashboard`,会话确实作废
+
 ### 前端依赖自托管:去掉 Vue/axios 的 CDN 依赖
 
 所有页面都从 `cdn.bootcdn.net` 引 Vue 与 axios。一旦用户所在网络到该 CDN 不通

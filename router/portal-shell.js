@@ -103,6 +103,9 @@
             <span class="nav-icon">${n.icon}</span><span>${n.label}</span>
         </a>`).join('')}
         ${isAdmin ? `<a class="nav-item" href="/dashboard"><span class="nav-icon">☷</span><span>管理后台</span></a>` : ''}
+        <a class="nav-item nav-mobile-only" id="nav-mobile-logout" href="/login">
+            <span class="nav-icon">⏻</span><span>退出</span>
+        </a>
     </nav>
     <div class="sidebar-foot">
         <div class="sidebar-foot-row">
@@ -119,6 +122,8 @@
             else location.reload();
         });
         if (btnLogout) btnLogout.addEventListener('click', logout);
+        const navLogout = document.getElementById('nav-mobile-logout');
+        if (navLogout) navLogout.addEventListener('click', logout);
         return {};
     };
 

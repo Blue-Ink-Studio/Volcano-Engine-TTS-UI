@@ -221,6 +221,11 @@
                 <span class="nav-icon">${icon('pulse')}</span><span>状态</span>
             </a>
         </div>
+        <!-- 窄屏专用:桌面端登出在 .sidebar-foot,而移动端整块被隐藏
+             (bottom bar 只有 70px),不给这条入口就等于没地方退出。 -->
+        <a class="nav-item nav-mobile-only" id="nav-mobile-logout" href="/dashboard/login">
+            <span class="nav-icon">${icon('logout')}</span><span>登出</span>
+        </a>
     </nav>
     <!-- 同标签页跳转:凭证存在 sessionStorage,按标签页隔离,
          用 target="_blank" 开新标签会拿不到凭证,表现为"已登录还要再登一次" -->
@@ -242,6 +247,15 @@
             clearKey();
             if (typeof options.onLogout === 'function') options.onLogout();
             else location.href = '/dashboard/login';
+        });
+        // 移动端底栏的登出:同一套清槽逻辑,<a> 的默认跳转正好落到登录页。
+        const navLogout = document.getElementById('nav-mobile-logout');
+        if (navLogout) navLogout.addEventListener('click', () => {
+            clearKey();
+            if (typeof options.onLogout === 'function') {
+                options.onLogout();
+                return false;
+            }
         });
 
         // ★ STAGE6:回填侧边栏版本号。

@@ -186,6 +186,8 @@ button, a, input, textarea, select, label { -webkit-tap-highlight-color: transpa
 .nav-badge { margin-left: auto; min-width: 22px; text-align: center; padding: 0 6px; border-radius: 99px; background: rgba(255,255,255,.07); font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
 .nav-item.active .nav-badge { display: none; }
 .nav-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: #e6b45a; }
+.nav-mobile-only { display: none; }
+
 .sidebar-foot { padding: 12px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .btn-icon { min-height: 40px; padding: 8px 10px; background: transparent; border: 1px solid transparent; border-radius: 9px; color: var(--text-dim); cursor: pointer; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 7px; transition: background .18s, color .18s; }
 .btn-icon:hover { background: var(--bg-hover); color: var(--text); }
@@ -464,9 +466,13 @@ code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-ele
     .app-shell { display: block; padding: 0 12px; }
     .sidebar { position: fixed; z-index: 80; left: 12px; right: 12px; bottom: 12px; top: auto; width: auto; height: 70px; border-radius: 18px; box-shadow: 0 14px 44px rgba(25,26,31,.28); }
     .brand, .workspace-switch, .sidebar-foot, .nav-label { display: none; }
+    /* 底栏放不下 sidebar-foot,登出改由 .nav-mobile-only 承担 */
+    .nav-mobile-only { display: flex; box-shadow: inset 1px 0 0 rgba(255,255,255,.07); }
     .nav { display: flex; align-items: stretch; padding: 7px; overflow: visible; }
     .nav-group { display: contents; }
-    .nav-item { flex: 1; min-height: 54px; margin: 0; padding: 6px 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 9px; border-radius: 11px; }
+    .nav-item { flex: 1; min-width: 0; min-height: 54px; margin: 0; padding: 6px 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 9px; border-radius: 11px; }
+    /* 8 项底栏在 360/320 窄机上必须单行,否则「仪表盘」会被拆成两行 */
+    .nav-item > span:last-child { white-space: nowrap; }
     .nav-item:hover { transform: none; }
     .nav-item.active::after, .nav-badge, .nav-dot { display: none; }
     .nav-icon, .nav-icon svg { width: 19px; height: 19px; }
@@ -534,6 +540,10 @@ code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-ele
 }
 @media (max-width: 390px) {
     .hero-actions .btn { width: 100%; }
+    /* 小屏再收紧底栏,保证 8 项(含登出)不挤成两行 */
+    .nav { padding: 6px; }
+    .nav-item { padding: 5px 2px; gap: 3px; font-size: 8.5px; border-radius: 9px; }
+    .nav-icon, .nav-icon svg { width: 17px; height: 17px; }
 }
 /* ==========================================================================
    兼容层：渠道 / 用户 / 用户详情 / 自助门户沿用旧结构，这里按 TTSHub 设计
