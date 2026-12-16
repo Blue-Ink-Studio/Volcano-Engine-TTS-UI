@@ -232,6 +232,118 @@ import (
 这样主干只依赖 `provider` 包,**新增上游不需要改主干任何一行** —— 这是本架构的核心收益,
 请务必守住。`controller/tts.go` 里不应再出现 `adapter/volcano`。
 
+### 3.3 配置清单:适配器自报"我要管理员填什么"
+
+> 立项原因:管理端新建渠道原本只有「API Key」+「Scope」两个固定输入框,
+> 前端靠提示文案解释"火山填 `seed-icl-2.0`、Azure 填 region"。加一个上游就要改一次前端,
+> 而且键名靠人记(azure 曾经因为前端只给 `resource_id` 而运行时天天报"缺 region")。
+> 现在改为**适配器声明清单,前端照单渲染**。
+
+#### 3.3.1 接口
+
+`provider.ConfigSchemaer` 是**可选**接口,不实现不会编译失败,会回退到
+`DefaultConfigSchema()`(api_key + scope.resource_id),保证旧适配器和第三方适配器不受影响。
+
+```go
+type ConfigSchemaer interface {
+    ConfigSchema() []ConfigField
+}
+
+type ConfigField struct {
+    Key         string    // "api_key" → Credentials.APIKey;其它任意键 → Credentials.Scope[Key]
+    Label       string    // 表单标签(厂商术语,前端不懂)
+    Type        FieldType // text / secret / url / number / select;空值按 text
+    Required    bool      // true = 建渠道时就校验,缺失返回 400 missing_config
+    Placeholder string
+    Default     string    // 新建时预填
+    Options     []Option  // 仅 select 使用
+    Help        string    // 字段下方说明:"这个值去哪儿抄"
+    Advanced    bool      // 标记为高级项(前端加「高级」徽标,不折叠主流程)
+}
+```
+
+**键名就是存储位置的唯一约定:**
+
+| Key | 落到哪 | 说明 |
+|---|---|---|
+| `api_key` | `Credentials.APIKey` | 密钥,一律 `Type: secret`,不入日志、不回显 |
+| 其它任意键 | `Credentials.Scope[Key]` | 由适配器自定语义:`resource_id` / `region` / `base_url` … |
+
+因为 scope 本来就是 `map[string]string`,**适配器加一个维度 = 加一个 `ConfigField`,
+不需要改库表、不需要改前端、不需要改主干**。
+
+#### 3.3.2 各适配器现状
+
+| provider | 配置清单 |
+|---|---|
+| `volcano` | `api_key`(secret,必填)、`resource_id`(text,必填,默认 `seed-icl-2.0`) |
+| `openai` | `api_key`(secret,必填)、`base_url`(url,可选,高级;留空走官方端点) |
+| `azure` | `api_key`(secret,必填)、`region`(text,必填)、`base_url`(url,可选,高级) |
+
+`azure` 的历史包袱(前端只传 `scope.resource_id`)仍由 `NormalizeScope` 兼容:
+先搬运再按清单校验,所以老渠道不会因为改造而失效。
+
+#### 3.3.3 前端如何渲染
+
+`GET /api/admin/providers` 的响应同时给名字和清单:
+
+```json
+{
+  "providers": ["volcano", "openai", "azure"],
+  "schemas": {
+    "volcano": [
+      {"key": "api_key", "label": "API Key", "type": "secret", "required": true,
+       "placeholder": "火山引擎控制台的 X-Api-Key", "help": "控制台 → 语音技术 → 应用管理"},
+      {"key": "resource_id", "label": "资源 ID", "type": "text", "required": true,
+       "default": "seed-icl-2.0", "help": "开通的语音合成资源标识"}
+    ]
+  }
+}
+```
+
+渲染规则(前端只需要知道这些,**不含任何厂商知识**):
+
+| `type` | 控件 | 交互约定 |
+|---|---|---|
+| `text` | 单行文本,等宽字体 | 按 `placeholder` / `default` 预填 |
+| `secret` | `type=password` + 右侧「显示/隐藏」 | **编辑时永不回填**(服务端返回 `***`);留空 = 不修改 |
+| `url` | 单行文本,等宽字体 | 保存时走后端 SSRF 校验,失败 400 `invalid_base_url` |
+| `number` | 数字输入 | 按字符串入 scope,避免 locale 差异 |
+| `select` | 下拉,选项来自 `options` | 只允许选,不允许自由输入 |
+
+- `required` 的项前端先挡一遍(给出中文标签),后端 `ValidateConfig` 再挡一遍,
+  错误码 `missing_config`,错误信息里带 `key` 与 `label`。
+- `advanced: true` 的项加「高级」徽标;当前实现不折叠,只做提示。
+- 未注册 provider 或未声明清单时,前端拿到默认清单,界面不会空白。
+
+#### 3.3.4 编辑渠道的凭据合并语义
+
+`PATCH /api/admin/channels/{id}` 的 `credentials` 从"整体替换"改为**按字段叠加**:
+
+- `api_key` 为空 → 沿用库里的旧密钥(前端根本拿不到真密钥,只能这么表达"不改")
+- `scope` 里出现的键:非空覆盖、空串删除
+- `scope` 里没出现的键:保持原值
+
+好处:只想把 Azure 渠道换一个 region,不必重新输入一遍订阅密钥。
+
+#### 3.3.5 新增适配器时的做法
+
+```go
+func (p *Provider) ConfigSchema() []provider.ConfigField {
+    return []provider.ConfigField{
+        {Key: "api_key", Label: "API Key", Type: provider.FieldSecret, Required: true,
+         Placeholder: "控制台签发的密钥", Help: "在控制台 → 密钥管理里创建"},
+        {Key: "region", Label: "区域", Type: provider.FieldSelect, Required: true,
+         Options: []provider.Option{{Value: "cn-north", Label: "华北"}, {Value: "cn-south", Label: "华南"}},
+         Help: "决定请求端点"},
+        {Key: "base_url", Label: "自定义端点", Type: provider.FieldURL, Advanced: true,
+         Help: "私有化部署时填写,留空用默认域名"},
+    }
+}
+```
+
+然后**不用改任何前端代码**,管理端下次打开就多出这三个字段。
+
 ---
 
 ## 4. 分阶段实施计划
@@ -424,8 +536,10 @@ GetVoiceForTTS(name string) (providerName, speakerID, model string, vendorParams
 
 **配置**
 
-8. 定义必填项清单(供 `/health` 与启动摘要显示),不要写死在前端
-9. 在 `/setup` 向导里加该 provider 的字段定义(阶段 4 之后是数据驱动,只需加配置)
+8. 实现 `ConfigSchema()` 声明配置清单(见 §3.3):要用户填什么、哪项必填、
+   哪项是密钥、每项去哪儿抄。**不要改前端,也不要在前端写任何厂商键名**
+9. 必填项会在建渠道时被 `provider.ValidateConfig` 校验,缺失返回 400 `missing_config`;
+   `/health` 与启动摘要沿用同一份清单,不要另写一套
 
 **验收**
 
@@ -499,10 +613,13 @@ GetVoiceForTTS(name string) (providerName, speakerID, model string, vendorParams
 | 指标 | `metrics/metrics.go` | `AdapterRecorder`、`codeLabel` |
 | 结果类型 | `dto/tts.go` | `SynthesisResult`、`SubtitleEntry` |
 | 上游抽象(阶段 0 已落地) | `adapter/provider/` | `provider.go`(Provider/Capabilities/Request/Credentials/MetricsRecorder/UpstreamError)、`registry.go`(Register/Get/Names) |
+| 配置清单(适配器自报) | `adapter/provider/schema.go` | `ConfigField`/`ConfigSchemaer`/`SchemaFor`/`ValidateConfig`/`PruneUnknown`;管理端 `GET /api/admin/providers` 返回 `schemas` |
 | 火山适配器实现 | `adapter/volcano/provider.go` | 实现 `provider.Provider`;`BuildRequest` 供 setting 过渡期映射;`init()` 注册 |
 
 ---
 
-*文档版本:v1.1 · 对应代码基线:`develop` @ `ad342ec`(2026-10-03)*
+*文档版本:v1.2 · 对应代码基线:`develop` @ 2026-12-16(新增 §3.3 配置清单)*
+*v1.2(2026-12-16):新增 §3.3「配置清单」——适配器用 `ConfigSchema()` 自报要填什么,前端按清单渲染;
+  同版更新 §6 清单第 8~9 条与 §9 索引;编辑器凭据改为按字段合并。*
 *v1.1(2026-10-11):§3 Provider 抽象与 §4 阶段 0 已落地,更新为现状;阶段 1~5 仍为提案。*
 *本文「现状」部分与代码逐行核对过;「目标架构」为提案,实施时请同步更新本文档。*

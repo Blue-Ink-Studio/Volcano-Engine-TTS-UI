@@ -153,11 +153,11 @@
                             <div class="grid-2">
                                 <div class="field">
                                     <label>Provider <span class="req">*</span></label>
-                                    <input v-model="form.provider" list="provider-list" placeholder="volcano" :disabled="editing">
-                                    <datalist id="provider-list">
-                                        <option v-for="p in providers" :key="p" :value="p"></option>
-                                    </datalist>
-                                    <div v-if="!editing" class="hint">从已注册适配器中选；也可手工输入（一渠道=一上游）</div>
+                                    <select v-model="form.provider" :disabled="editing" @change="onProviderChange">
+                                        <option v-for="p in providers" :key="p" :value="p">{{ p }}</option>
+                                    </select>
+                                    <div v-if="!editing" class="hint">已注册的上游适配器；新增适配器后这里自动出现</div>
+                                    <div v-else class="hint">Provider 创建后不可改（决定凭据键名与调用方式）</div>
                                 </div>
                                 <div class="field">
                                     <label>状态</label>
@@ -169,15 +169,40 @@
                             </div>
 
                             <div class="divider"></div>
-                            <div class="field">
-                                <label>API Key {{ editing ? '' : ' <span class="req">*</span>' }}</label>
-                                <input v-model="form.apiKey" type="password" placeholder="上游 API Key" class="mono">
-                                <div v-if="editing" class="hint">留空 = 保持原凭据不变；填写后连同 Scope 一起整体替换凭据</div>
+                            <div class="fields-head">
+                                <span class="fields-title">{{ form.provider }} 接入配置</span>
+                                <span class="fields-src">由适配器声明</span>
                             </div>
-                            <div class="field">
-                                <label>资源 ID / Scope <span v-if="!editing" class="req">*</span></label>
-                                <input v-model="form.scope" placeholder="火山填 seed-icl-2.0；Azure 填 region" class="mono">
-                                <div class="hint">火山填 resource_id；OpenAI 可留空；Azure 填 region</div>
+                            <!-- 配置项由 /admin/providers 返回的 schemas 驱动渲染，
+                                 前端不认识任何厂商字段；新增上游零改动 -->
+                            <div v-for="f in activeFields" :key="f.key" class="field">
+                                <label>
+                                    {{ f.label }}
+                                    <span v-if="f.required" class="req">*</span>
+                                    <span v-if="f.advanced" class="tag-adv">高级</span>
+                                </label>
+
+                                <select v-if="f.type === 'select'" v-model="fieldValues[f.key]">
+                                    <option v-for="o in f.options || []" :key="o.value" :value="o.value">{{ o.label || o.value }}</option>
+                                </select>
+
+                                <div v-else-if="f.type === 'secret'" class="input-action">
+                                    <input :type="secretVisible[f.key] ? 'text' : 'password'"
+                                           v-model="fieldValues[f.key]"
+                                           :placeholder="editing ? '留空 = 不修改' : (f.placeholder || '')"
+                                           class="mono" autocomplete="new-password">
+                                    <button type="button" class="btn btn-ghost btn-xs" @click="toggleSecret(f.key)">
+                                        {{ secretVisible[f.key] ? '隐藏' : '显示' }}
+                                    </button>
+                                </div>
+
+                                <input v-else :type="f.type === 'number' ? 'number' : 'text'"
+                                       v-model="fieldValues[f.key]"
+                                       :placeholder="f.placeholder || ''"
+                                       :class="f.type === 'url' || f.type === 'text' ? 'mono' : ''">
+
+                                <div v-if="f.help" class="hint">{{ f.help }}</div>
+                                <div v-if="f.type === 'secret' && editing" class="hint">留空 = 保持原值不变，只改其余配置</div>
                             </div>
 
                             <div class="divider"></div>
@@ -257,8 +282,12 @@
                 catch (e) { actionErr.value = '加载渠道失败: ' + (e.response?.data?.error?.message || e.message); }
             };
             const loadProviders = async () => {
-                try { const r = await http.get('/admin/providers'); providers.value = r.data.providers || []; }
-                catch (e) { providers.value = []; }
+                try {
+                    const r = await http.get('/admin/providers');
+                    providers.value = r.data.providers || [];
+                    // schemas：每个适配器自报的配置清单，表单据此渲染
+                    schemas.value = r.data.schemas || {};
+                } catch (e) { providers.value = []; schemas.value = {}; }
             };
             const loadAllVoices = async () => {
                 try { const r = await http.get('/voices'); allVoices.value = r.data.voices || []; }
@@ -272,8 +301,31 @@
             const editingId = ref(0);
             const submitting = ref(false);
             const modalErr = ref('');
-            const emptyForm = () => ({ name: '', provider: 'volcano', apiKey: '', scope: '', default_voice: '', priority: 0, weight: 1, status: 1 });
+            const emptyForm = () => ({ name: '', provider: 'volcano', default_voice: '', priority: 0, weight: 1, status: 1 });
             const form = ref(emptyForm());
+
+            // 配置项：由 /admin/providers 的 schemas 决定渲染什么，前端不含厂商知识
+            const schemas = ref({});
+            const fieldValues = ref({});        // key → 用户输入
+            const secretVisible = ref({});      // key → 是否明文显示
+            const activeFields = computed(() => schemas.value[form.value.provider] || []);
+            const toggleSecret = (k) => { secretVisible.value[k] = !secretVisible.value[k]; };
+
+            // 按 schema 初始化输入值：新建用 default 预填，编辑用库里已有值（密钥恒空）
+            const fillFields = (providerName, creds) => {
+                const vals = {}, vis = {};
+                (schemas.value[providerName] || []).forEach(f => {
+                    vis[f.key] = false;
+                    if (f.key === 'api_key') { vals[f.key] = ''; return; }   // 脱敏后回显的是 "***"，不回填
+                    const raw = creds && creds.scope ? creds.scope[f.key] : '';
+                    vals[f.key] = (raw === undefined || raw === null || raw === '') ? (editing.value ? '' : (f.default || '')) : raw;
+                });
+                fieldValues.value = vals;
+                secretVisible.value = vis;
+            };
+
+            // 切换 provider：重建字段，并把新 provider 的默认值填进去
+            const onProviderChange = () => { if (!editing.value) fillFields(form.value.provider, null); };
 
             const channelVoices = computed(() => {
                 if (!editingId.value) return [];
@@ -283,54 +335,72 @@
             const openCreate = () => {
                 editing.value = false; editingId.value = 0;
                 form.value = emptyForm();
+                if (providers.value.length && !providers.value.includes(form.value.provider)) {
+                    form.value.provider = providers.value[0];
+                }
+                fillFields(form.value.provider, null);
                 modalErr.value = '';
                 showModal.value = true;
             };
             const openEdit = (c) => {
                 editing.value = true; editingId.value = c.id;
-                let scope = '';
-                try {
-                    const creds = JSON.parse(c.credentials_json || '{}');
-                    scope = (creds.scope && creds.scope.resource_id) || (creds.scope && Object.values(creds.scope)[0]) || '';
-                } catch (e) {}
+                let creds = {};
+                try { creds = JSON.parse(c.credentials_json || '{}'); } catch (e) {}
                 form.value = {
-                    name: c.name, provider: c.provider, apiKey: '', scope,
+                    name: c.name, provider: c.provider,
                     default_voice: c.default_voice || '', priority: c.priority ?? 0,
                     weight: c.weight || 1, status: c.status || 1,
                 };
+                fillFields(c.provider, creds);
                 modalErr.value = '';
                 showModal.value = true;
                 loadAllVoices(); // 刷新该渠道音色可选项
             };
             const closeModal = () => { showModal.value = false; };
 
+            // 把表单值组装成 credentials：api_key 走顶层，其余进 scope
+            const buildCredentials = () => {
+                const creds = { api_key: (fieldValues.value['api_key'] || '').trim(), scope: {} };
+                activeFields.value.forEach(f => {
+                    if (f.key === 'api_key') return;
+                    const v = (fieldValues.value[f.key] ?? '').toString().trim();
+                    if (v) creds.scope[f.key] = v;
+                });
+                return creds;
+            };
+
             const submit = async () => {
                 modalErr.value = '';
                 if (!form.value.name || !form.value.provider) { modalErr.value = '请填写名称和 Provider'; return; }
-                if (!editing.value && !form.value.apiKey) { modalErr.value = '新增渠道必须填写 API Key'; return; }
+
+                // 前端先按清单挡一遍必填，避免一次没必要的往返
+                const missing = activeFields.value.filter(f => f.required && !((fieldValues.value[f.key] ?? '').toString().trim()));
+                if (!editing.value || (fieldValues.value['api_key'] || '').trim()) {
+                    if (missing.length) {
+                        modalErr.value = '请填写：' + missing.map(f => f.label).join('、');
+                        return;
+                    }
+                }
+
                 submitting.value = true;
                 try {
                     if (editing.value) {
-                        // PATCH 指针语义：只发有变化的字段；api_key 留空则不带 credentials(不改凭据)
+                        // PATCH 指针语义：只发有变化的字段；凭据按"提供的键覆盖旧值"合并
                         const patch = {
                             default_voice: form.value.default_voice || '',
                             priority: Number(form.value.priority) || 0,
                             weight: Number(form.value.weight) || 1,
                             status: form.value.status,
                         };
-                        if (form.value.apiKey.trim()) {
-                            patch.credentials = { api_key: form.value.apiKey.trim(), scope: { resource_id: form.value.scope.trim() } };
-                        }
+                        const creds = buildCredentials();
+                        if (creds.api_key || Object.keys(creds.scope).length) patch.credentials = creds;
                         await http.patch(`/admin/channels/${editingId.value}`, patch);
                         toast('ok', '渠道已更新');
                     } else {
                         await http.post('/admin/channels', {
                             name: form.value.name.trim(),
                             provider: form.value.provider.trim(),
-                            credentials: {
-                                api_key: form.value.apiKey.trim(),
-                                scope: { resource_id: form.value.scope.trim() },
-                            },
+                            credentials: buildCredentials(),
                             priority: Number(form.value.priority) || 0,
                             weight: Number(form.value.weight) || 1,
                             status: form.value.status,
@@ -399,6 +469,7 @@
             return {
                 overview, channels, providers, allVoices, actionErr, search, filter, filtered,
                 showModal, editing, form, submitting, modalErr, channelVoices,
+                schemas, fieldValues, secretVisible, activeFields, toggleSecret, onProviderChange,
                 openCreate, openEdit, closeModal, submit,
                 toggle, remove, testChannel, reloadAll,
             };

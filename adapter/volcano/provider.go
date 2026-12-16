@@ -35,6 +35,30 @@ func (p *Provider) Capabilities() provider.Capabilities {
 	}
 }
 
+// ConfigSchema 实现 provider.ConfigSchemaer:声明火山渠道需要管理员填的配置项。
+// 管理端据此渲染表单,不再需要"火山填 seed-icl-2.0"这类硬编码提示。
+func (p *Provider) ConfigSchema() []provider.ConfigField {
+	return []provider.ConfigField{
+		{
+			Key:         "api_key",
+			Label:       "API Key",
+			Type:        provider.FieldSecret,
+			Required:    true,
+			Placeholder: "火山引擎控制台的 X-Api-Key",
+			Help:        "控制台 → 语音技术 → 应用管理里创建的 API Key",
+		},
+		{
+			Key:         "resource_id",
+			Label:       "资源 ID",
+			Type:        provider.FieldText,
+			Required:    true,
+			Default:     "seed-icl-2.0",
+			Placeholder: "seed-icl-2.0",
+			Help:        "开通的语音合成资源标识,决定音色与并发规格。大模型语音合成一般为 seed-icl-2.0",
+		},
+	}
+}
+
 // Synthesize 实现 provider.Provider:从归一化 Request 还原火山 Options 后执行合成。
 // 行为与原 Synthesis(controller 直接调用)完全一致,仅入口形态变化。
 func (p *Provider) Synthesize(ctx context.Context, req provider.Request, mtr provider.MetricsRecorder) (*dto.SynthesisResult, error) {

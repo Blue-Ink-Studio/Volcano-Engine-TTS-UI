@@ -2,6 +2,42 @@
 
 本项目的所有重要变更都记录在本文档。版本号遵循 [SemVer](https://semver.org/)。
 
+## [Unreleased]
+
+### 适配器配置清单:新建渠道不再靠人记键名
+
+**问题**:管理端新建渠道只有「API Key」+「Scope」两个固定输入框,前端按 provider 硬编码提示
+("火山填 seed-icl-2.0；Azure 填 region"),加一个上游就要改一次前端;Azure 还因为前端只给
+`scope.resource_id`,靠 `NormalizeScope` 偷偷搬运才没炸。
+
+**改法**:让适配器**自己声明**需要管理员填什么,前端照单渲染。
+
+- `adapter/provider/schema.go`(新增):
+  - `ConfigField{Key,Label,Type,Required,Placeholder,Default,Options,Help,Advanced}` +
+    `FieldType`(`text` / `secret` / `url` / `number` / `select`)
+  - `ConfigSchemaer` 是**可选**接口:不实现则回退 `DefaultConfigSchema()`
+    (api_key + scope.resource_id),旧适配器与第三方适配器零改动可用
+  - 键名约定:`api_key` → `Credentials.APIKey`;其它任意键 → `Credentials.Scope[Key]`。
+    scope 本就是 `map[string]string`,**加一个维度 = 加一个 ConfigField**,不动库表 / 前端 / 主干
+  - `ValidateConfig`(缺失必填返回 `*MissingConfigError`)、`PruneUnknown`(丢弃清单外的脏键)
+- 三个适配器实现 `ConfigSchema()`:
+  - `volcano`:`api_key`(secret,必填)、`resource_id`(必填,默认 `seed-icl-2.0`)
+  - `openai`:`api_key`(secret,必填)、`base_url`(url,可选,高级)
+  - `azure`:`api_key`(secret,必填)、`region`(必填)、`base_url`(url,可选,高级)
+- `GET /api/admin/providers` 响应新增 `schemas`(全部已注册适配器的清单),
+  `providers` 数组保持不变,老前端不受影响
+- 建/改渠道时按清单校验必填项:缺失返回 **400 `missing_config`**,消息里带 `key` 与中文 `label`,
+  不再等到第一次合成才 `503`
+- **PATCH 凭据从"整体替换"改为"按字段合并"**:`api_key` 空 = 沿用旧密钥;
+  scope 出现的键覆盖、空串删除、未出现的键保留 —— 换 region 不必重新输入一遍订阅密钥
+- 前端渠道弹窗(`router/admin-channels.html`):
+  - Provider 改为注册表下拉(不再手输)
+  - 凭据区按 `schemas` 动态渲染,密钥字段是密码框 + 「显示/隐藏」切换,编辑时恒不回填
+  - `url` 等宽显示、`select` 只选不填、`advanced` 加「高级」徽标、每项渲染适配器写的 `help`
+  - 提交前按 `required` 先挡一遍,错误信息用中文标签而不是键名
+- 文档:`docs/UPSTREAM_ADAPTER_GUIDE.md` 新增 §3.3「配置清单」(契约 / 键名映射 / 渲染规则 /
+  编辑合并语义 / 新增适配器示例),§6 清单与 §9 索引同步更新
+
 ## [0.3.1] - 2026-12-15
 
 > v0.3.0 之后的第一个正式版：**18 个提交**，数据库 schema 保持 v7，无需迁移。

@@ -88,6 +88,37 @@ func (p *Provider) Capabilities() provider.Capabilities {
 	}
 }
 
+// ConfigSchema 实现 provider.ConfigSchemaer:Azure 要密钥 + region(端点域名由 region 拼出)。
+func (p *Provider) ConfigSchema() []provider.ConfigField {
+	return []provider.ConfigField{
+		{
+			Key:         "api_key",
+			Label:       "订阅密钥",
+			Type:        provider.FieldSecret,
+			Required:    true,
+			Placeholder: "Ocp-Apim-Subscription-Key",
+			Help:        "Azure 门户 → 语音服务资源 → 密钥和终结点 里的 KEY 1 / KEY 2",
+		},
+		{
+			Key:         "region",
+			Label:       "区域 Region",
+			Type:        provider.FieldText,
+			Required:    true,
+			Placeholder: "eastasia",
+			Help:        "资源所在地域的短名(不是显示名),如 eastasia / eastus / japaneast;端点按 https://{region}.tts.speech.microsoft.com 拼出",
+		},
+		{
+			Key:         "base_url",
+			Label:       "接入点 Base URL",
+			Type:        provider.FieldURL,
+			Required:    false,
+			Placeholder: "留空按 region 自动拼",
+			Help:        "仅私有化/特殊端点需要;填了会覆盖 region 拼出的默认地址,并做 SSRF 校验",
+			Advanced:    true,
+		},
+	}
+}
+
 // Synthesize 实现 provider.Provider。
 func (p *Provider) Synthesize(ctx context.Context, req provider.Request, mtr provider.MetricsRecorder) (*dto.SynthesisResult, error) {
 	if mtr == nil {

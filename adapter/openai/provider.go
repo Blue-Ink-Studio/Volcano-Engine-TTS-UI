@@ -65,6 +65,30 @@ func (p *Provider) Capabilities() provider.Capabilities {
 	}
 }
 
+// ConfigSchema 实现 provider.ConfigSchemaer:OpenAI(及兼容上游)只需密钥,
+// base_url 作为高级项,用于指向自建/第三方兼容端点。
+func (p *Provider) ConfigSchema() []provider.ConfigField {
+	return []provider.ConfigField{
+		{
+			Key:         "api_key",
+			Label:       "API Key",
+			Type:        provider.FieldSecret,
+			Required:    true,
+			Placeholder: "sk-...",
+			Help:        "官方端点用 OpenAI 平台密钥;兼容上游填对方签发的密钥",
+		},
+		{
+			Key:         "base_url",
+			Label:       "接入点 Base URL",
+			Type:        provider.FieldURL,
+			Required:    false,
+			Placeholder: "https://api.openai.com/v1",
+			Help:        "留空走官方端点。自建或第三方兼容上游填到 /v1 为止;保存时会做 SSRF 校验",
+			Advanced:    true,
+		},
+	}
+}
+
 // openaiSpeechRequest 是 OpenAI /v1/audio/speech 的请求体。
 type openaiSpeechRequest struct {
 	Model          string  `json:"model"`

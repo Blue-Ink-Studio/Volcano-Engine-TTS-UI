@@ -358,6 +358,10 @@ func AdminProvidersHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"providers": provider.Names(),
+		// schemas:每个适配器自报的配置清单(key/label/type/required/placeholder/
+		// default/options/help/advanced)。前端据此渲染新建渠道表单,不再硬编码
+		// "火山填 resource_id、Azure 填 region"这类厂商知识。
+		"schemas": provider.SchemaMap(),
 	})
 }
 

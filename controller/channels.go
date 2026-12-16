@@ -134,7 +134,42 @@ func unmarshalCredentials(raw string) (provider.Credentials, error) {
 // 未实现的(volcano/openai)原样使用。
 func marshalCredentialsNormalized(providerName string, c provider.Credentials) (string, error) {
 	c.Scope = provider.NormalizeScopeFor(providerName, c.Scope)
+	// 配置清单(v0.3.2):丢掉 schema 之外的脏键,再按清单校验必填项。
+	// 这样"该填没填"在建渠道时就 400,而不是等第一次合成才 503。
+	c = provider.PruneUnknown(providerName, c)
+	if err := provider.ValidateConfig(providerName, c); err != nil {
+		return "", err
+	}
 	return marshalCredentials(c)
+}
+
+// mergeCredentials 把 PATCH 传来的凭据叠加到库里已有凭据上。
+//
+// 语义(与前端"留空=不改"一致):
+//   - api_key 为空 → 沿用旧值(前端从不回显真密钥,只能这么表达"不改密钥")
+//   - scope 里出现的键:非空覆盖,空串删除
+//   - scope 里没出现的键:保持原值(前端只发改动项也不会把别的键冲掉)
+func mergeCredentials(existingRaw string, in provider.Credentials) provider.Credentials {
+	out, err := unmarshalCredentials(existingRaw)
+	if err != nil {
+		out = provider.Credentials{}
+	}
+	if strings.TrimSpace(in.APIKey) != "" {
+		out.APIKey = strings.TrimSpace(in.APIKey)
+	}
+	if len(in.Scope) > 0 {
+		if out.Scope == nil {
+			out.Scope = make(map[string]string, len(in.Scope))
+		}
+		for k, v := range in.Scope {
+			if strings.TrimSpace(v) == "" {
+				delete(out.Scope, k)
+				continue
+			}
+			out.Scope[k] = v
+		}
+	}
+	return out
 }
 
 // validateChannelBaseURL 校验渠道凭据里的 base_url(STAGE6 P1-5,SSRF 防护)。
@@ -402,6 +437,12 @@ func ChannelsCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	credsJSON, err := marshalCredentialsNormalized(req.Provider, *req.Credentials)
 	if err != nil {
+		var miss *provider.MissingConfigError
+		if errors.As(err, &miss) {
+			middleware.SendJSONError(w, http.StatusBadRequest,
+				err.Error(), "invalid_request_error", "missing_config")
+			return
+		}
 		middleware.SendJSONError(w, http.StatusBadRequest,
 			"credentials marshal failed: "+err.Error(), "invalid_request_error", "bad_credentials")
 		return
@@ -523,12 +564,20 @@ func ChannelsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		upd.Name = &n
 	}
 	if req.Credentials != nil {
-		// 决策 #2:提供完整对象 = 整体替换;marshal 后入库。
+		// 决策 #2:凭据按字段叠加到旧值上(api_key 空=不改、scope 出现的键覆盖)。
 		//
 		// STAGE6:scope 归一化用**该渠道自己的 provider**(provider 字段不可改),
 		// 这样"给 Azure 渠道填 region"会被搬到 scope.region 而不是 resource_id。
-		cj, err := marshalCredentialsNormalized(existing.Provider, *req.Credentials)
+		// v0.3.2:归一化后按适配器声明的配置清单校验必填项。
+		mergedCreds := mergeCredentials(existing.CredentialsJSON, *req.Credentials)
+		cj, err := marshalCredentialsNormalized(existing.Provider, mergedCreds)
 		if err != nil {
+			var miss *provider.MissingConfigError
+			if errors.As(err, &miss) {
+				middleware.SendJSONError(w, http.StatusBadRequest,
+					err.Error(), "invalid_request_error", "missing_config")
+				return
+			}
 			middleware.SendJSONError(w, http.StatusBadRequest,
 				"credentials marshal failed: "+err.Error(),
 				"invalid_request_error", "bad_credentials")

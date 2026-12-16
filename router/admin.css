@@ -791,3 +791,15 @@ code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-ele
 @media (max-width: 760px) {
     .portal-user { display: none; }
 }
+
+/* ---- 渠道表单：适配器配置清单动态渲染 ---- */
+/* 密钥行：输入框占满，右侧挂「显示/隐藏」按钮，避免整行密码框看不到字 */
+.input-action { display: flex; gap: 8px; align-items: stretch; }
+.input-action input { flex: 1; min-width: 0; }
+.input-action .btn { flex: none; min-height: 43px; padding: 0 12px; font-size: 11px; color: var(--text-dim); }
+/* 「高级」徽标：不抢主流程视觉，只做提示 */
+.tag-adv { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 600; letter-spacing: .02em; color: var(--text-mute); background: var(--bg-elev); border: 1px solid var(--border); }
+/* 配置区小标题：说明这些字段从哪来 */
+.fields-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+.fields-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.fields-src { font-size: 10px; color: var(--text-mute); }
