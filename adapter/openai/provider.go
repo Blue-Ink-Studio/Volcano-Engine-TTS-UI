@@ -89,6 +89,16 @@ func (p *Provider) ConfigSchema() []provider.ConfigField {
 	}
 }
 
+// VoiceSpec 实现 provider.VoiceSpecer:OpenAI 只有 voice 名,模型由渠道名承担。
+func (p *Provider) VoiceSpec() provider.VoiceSpec {
+	return provider.VoiceSpec{
+		KeyLabel:       "Voice",
+		KeyPlaceholder: "alloy / echo / shimmer",
+		KeyHelp:        "OpenAI 内置音色名;兼容上游按其文档填",
+		LanguageHint:   "多由音色自带,可留空",
+	}
+}
+
 // openaiSpeechRequest 是 OpenAI /v1/audio/speech 的请求体。
 type openaiSpeechRequest struct {
 	Model          string  `json:"model"`

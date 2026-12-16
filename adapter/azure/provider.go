@@ -119,6 +119,16 @@ func (p *Provider) ConfigSchema() []provider.ConfigField {
 	}
 }
 
+// VoiceSpec 实现 provider.VoiceSpecer:Azure 的 voice 是带区域前缀的全名。
+func (p *Provider) VoiceSpec() provider.VoiceSpec {
+	return provider.VoiceSpec{
+		KeyLabel:       "Voice（Azure 音色名）",
+		KeyPlaceholder: "zh-CN-XiaoxiaoNeural",
+		KeyHelp:        "形如 {语言}-{区域}{音色名},完整列表见 Azure 语音服务文档",
+		LanguageHint:   "由音色名自带,可留空",
+	}
+}
+
 // Synthesize 实现 provider.Provider。
 func (p *Provider) Synthesize(ctx context.Context, req provider.Request, mtr provider.MetricsRecorder) (*dto.SynthesisResult, error) {
 	if mtr == nil {

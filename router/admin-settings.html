@@ -55,30 +55,24 @@
                             <div>
                                 <div class="card-title">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
-                                    上游与默认路由
+                                    全局默认
                                 </div>
-                                <div class="card-sub">未显式传参时，请求将使用这里的默认值</div>
+                                <div class="card-sub">仅影响未显式传 <span class="mono">format</span> / <span class="mono">sample_rate</span> 的请求</div>
                             </div>
                             <span class="card-index">UPSTREAM / 01</span>
                         </div>
-                        <div class="field">
-                            <label>当前火山 API Key</label>
-                            <div class="input-static">{{ settings.api_key || '(未设置)' }}</div>
-                        </div>
-                        <div class="field">
-                            <label>替换为新 API Key</label>
-                            <div class="input-group">
-                                <input type="password" v-model="apiKeyInput" :placeholder="settings.api_key_set ? '留空则不修改' : '输入新 API Key'">
-                                <button class="btn btn-primary" @click="saveApiKey" :disabled="!apiKeyInput">更新</button>
+                        <div class="alert alert-info" style="margin-bottom: 18px;">
+                            <span class="alert-icon">i</span>
+                            <div class="alert-body">
+                                <div class="alert-title">上游凭证已迁到渠道</div>
+                                <div class="alert-desc">
+                                    API Key、资源 ID、接入点这些按服务商不同而异的参数，现在由
+                                    <a href="/dashboard/channels">渠道管理</a>
+                                    里选中的适配器自己声明并保存；同一实例可以并存多个不同服务商的渠道。
+                                </div>
                             </div>
-                            <div class="hint">通过独立端点安全更新，不会与其他设置混合提交。</div>
                         </div>
-                        <div class="divider"></div>
                         <div class="grid-2">
-                            <div class="field">
-                                <label>默认资源 ID</label>
-                                <input v-model="settingsForm.default_resource_id" placeholder="seed-icl-2.0">
-                            </div>
                             <div class="field">
                                 <label>默认音色</label>
                                 <div class="hint" style="margin-top:0;">
@@ -106,14 +100,10 @@
                                 <label>采样率 (Hz)</label>
                                 <input type="number" v-model.number="settingsForm.sample_rate" min="8000" max="48000" step="1000">
                             </div>
-                            <div class="field" style="grid-column: 1 / -1;">
-                                <label>Model (可选)</label>
-                                <input v-model="settingsForm.model" placeholder="seed-tts-2.0-standard">
-                            </div>
                         </div>
                         <div class="actions">
                             <button class="btn" @click="resetSettingsForm">放弃更改</button>
-                            <button class="btn btn-primary" @click="saveSettings" :disabled="savingSettings">{{ savingSettings ? '正在保存…' : '保存默认路由' }}</button>
+                            <button class="btn btn-primary" @click="saveSettings" :disabled="savingSettings">{{ savingSettings ? '正在保存…' : '保存全局默认' }}</button>
                         </div>
                     </section>
 
@@ -174,8 +164,9 @@
             const settingsError = ref('');      // 读取失败时给中性提示，不能静默假装一切正常
             // STAGE6:default_speaker 已废弃(全局默认音色 → 渠道级 default_voice),
             // 表单里不再包含该字段,也不再提交它。
-            const settingsForm = ref({ default_resource_id: '', default_format: 'mp3', sample_rate: 24000, model: '' });
-            const apiKeyInput = ref('');
+            // 只剩两个真正通用的默认值:资源 ID / Model 属于渠道凭据,
+            // API Key 也归渠道 —— 这里不再出现任何火山专属字段。
+            const settingsForm = ref({ default_format: 'mp3', sample_rate: 24000 });
 
             const corsForm = ref({ allow_all: false, origins: '' });
             const savingCors = ref(false);
@@ -203,10 +194,8 @@
                 settingsLoaded.value = true;
                 setCorsConfigured(!!r.data.cors_configured);
                 settingsForm.value = {
-                    default_resource_id: r.data.default_resource_id || '',
                     default_format: r.data.default_format || 'mp3',
                     sample_rate: r.data.sample_rate || 24000,
-                    model: r.data.model || '',
                 };
                 corsForm.value = {
                     allow_all: !!r.data.cors_allow_all,
@@ -235,11 +224,11 @@
                 try {
                     // STAGE6:default_speaker 已废弃(改为渠道级 default_voice),
                     // 这里不再提交 —— 后端对它的处理是"静默忽略 + WARN"。
+                    // 只提交本页还在维护的两项;其余历史设置在渠道里配置,
+                    // 这里不发 = 不改(后端 PATCH 语义)。
                     await http.put('/settings', {
-                        default_resource_id: settingsForm.value.default_resource_id,
                         default_format: settingsForm.value.default_format,
                         sample_rate: settingsForm.value.sample_rate,
-                        model: settingsForm.value.model,
                     });
                     await loadSettings();
                     await loadOverview();
@@ -247,17 +236,6 @@
                 } catch (e) {
                     toast('err', '保存失败: ' + (e.response?.data?.error?.message || e.message));
                 } finally { savingSettings.value = false; }
-            };
-            const saveApiKey = async () => {
-                if (!apiKeyInput.value) return;
-                try {
-                    await http.put('/settings/api-key', { api_key: apiKeyInput.value });
-                    apiKeyInput.value = '';
-                    await loadSettings();
-                    toast('ok', 'API Key 已更新');
-                } catch (e) {
-                    toast('err', '更新失败: ' + (e.response?.data?.error?.message || e.message));
-                }
             };
             const resetSettingsForm = () => { loadSettings(); };
 
@@ -272,10 +250,10 @@
             });
 
             return {
-                overview, settings, settingsLoaded, settingsError, settingsForm, apiKeyInput,
+                overview, settings, settingsLoaded, settingsError, settingsForm,
                 savingSettings, savingCors,
                 corsForm, corsCurrentLabel, saveCors,
-                saveSettings, saveApiKey, resetSettingsForm,
+                saveSettings, resetSettingsForm,
                 reloadAll,
             };
         },

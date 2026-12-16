@@ -344,6 +344,55 @@ func (p *Provider) ConfigSchema() []provider.ConfigField {
 
 然后**不用改任何前端代码**,管理端下次打开就多出这三个字段。
 
+### 3.4 音色字段清单:适配器声明"我这边音色长什么样"
+
+渠道表单数据驱动之后,剩下的火山硬编码集中在音色页:标签写死「Speaker (火山音色 ID)」、
+必填项写死「资源 ID」、模型默认值写死 `seed-tts-2.0-standard`。OpenAI 的 voice 只有
+`alloy` 这种名字,Azure 是 `zh-CN-XiaoxiaoNeural` 全名 —— 三类上游共用一套字段显然是错的。
+
+`provider.VoiceSpecer` 是**可选**接口,不实现则回退 `DefaultVoiceSpec()`
+(一个通用的「音色标识」输入框):
+
+```go
+type VoiceSpec struct {
+    KeyLabel         string // 音色标识字段的标签:Speaker / Voice / 音色名
+    KeyPlaceholder   string // 示例:S_xxx / alloy / zh-CN-XiaoxiaoNeural
+    KeyHelp          string // "去哪儿抄这个值"
+    ModelLabel       string // 非空才显示模型字段;OpenAI/Azure 由渠道名承担模型
+    ModelPlaceholder string
+    ModelDefault     string // 选中渠道时自动预填
+    ResourceIDLabel  string // 非空才显示音色级资源 ID(历史火山形态,STAGE6 后默认不显示)
+    LanguageHint     string // 语言字段占位提示
+}
+```
+
+| provider | 音色字段 |
+|---|---|
+| `volcano` | `Speaker（火山音色 ID）` + 模型(默认 `seed-tts-2.0-standard`),**无音色级资源 ID** |
+| `openai` | `Voice`(`alloy / echo / shimmer`),无模型、无资源 ID |
+| `azure` | `Voice（Azure 音色名）`(`zh-CN-XiaoxiaoNeural`),无模型、无资源 ID |
+
+`GET /api/admin/providers` 的 `voice_specs` 字段返回这张表:
+
+```json
+"voice_specs": {
+  "volcano": {"key_label": "Speaker（火山音色 ID）", "key_placeholder": "S_xxxxxxx",
+              "model_label": "模型", "model_default": "seed-tts-2.0-standard"},
+  "openai":  {"key_label": "Voice", "key_placeholder": "alloy / echo / shimmer"}
+}
+```
+
+前端(音色弹窗)的渲染规则:
+
+- 选中渠道 → 取该渠道 provider 的 spec → 标签、占位、帮助文字全部跟着变;
+- `model_label` 为空 → 不渲染模型字段,提交时 `model` 传空串;
+- `resource_id_label` 为空 → 不渲染资源 ID,提交时 `resource_id` 传空串
+  (避免给非火山渠道写进一份永远用不到的遗留值);
+- 必填校验提示用的是 spec 里的中文标签,不是键名。
+
+**资源 ID 的归属已经变了**:STAGE6 起它在渠道凭据里(`scope.resource_id`),
+音色级的那一列只为历史数据保留(列表里标为「资源 / 遗留」)。
+
 ---
 
 ## 4. 分阶段实施计划
@@ -540,6 +589,8 @@ GetVoiceForTTS(name string) (providerName, speakerID, model string, vendorParams
    哪项是密钥、每项去哪儿抄。**不要改前端,也不要在前端写任何厂商键名**
 9. 必填项会在建渠道时被 `provider.ValidateConfig` 校验,缺失返回 400 `missing_config`;
    `/health` 与启动摘要沿用同一份清单,不要另写一套
+9b. 实现 `VoiceSpec()` 声明音色字段形状(见 §3.4):标识叫什么、要不要模型、
+   要不要音色级资源 ID。同样**不要改前端**
 
 **验收**
 
@@ -618,7 +669,9 @@ GetVoiceForTTS(name string) (providerName, speakerID, model string, vendorParams
 
 ---
 
-*文档版本:v1.2 · 对应代码基线:`develop` @ 2026-12-16(新增 §3.3 配置清单)*
+*文档版本:v1.3 · 对应代码基线:`develop` @ 2026-12-16(新增 §3.3 配置清单)*
+*v1.3(2026-12-16):新增 §3.4「音色字段清单」;设置页去掉火山专属的 API Key / 资源 ID / Model,
+  这些参数全部归渠道。*
 *v1.2(2026-12-16):新增 §3.3「配置清单」——适配器用 `ConfigSchema()` 自报要填什么,前端按清单渲染;
   同版更新 §6 清单第 8~9 条与 §9 索引;编辑器凭据改为按字段合并。*
 *v1.1(2026-10-11):§3 Provider 抽象与 §4 阶段 0 已落地,更新为现状;阶段 1~5 仍为提案。*

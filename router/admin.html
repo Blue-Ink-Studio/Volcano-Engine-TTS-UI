@@ -37,7 +37,7 @@
                     <div class="hero-copy">
                         <div class="hero-kicker">Live service pulse</div>
                         <h2 class="hero-title">{{ overview.installed ? '声音已就绪，' : '还差一步，' }}<br>{{ overview.installed ? '随时响应调用。' : '开启你的语音服务。' }}</h2>
-                        <p class="hero-desc">{{ overview.installed ? 'OpenAI 兼容接口与火山引擎上游已连接。你可以继续管理音色，或查看请求的实时表现。' : '完成安装引导后即可配置上游凭证、默认路由与第一批音色。' }}</p>
+                        <p class="hero-desc">{{ overview.installed ? '上游渠道已连接，客户端可直接按渠道名作为 model 调用。你可以继续管理音色，或查看请求的实时表现。' : '完成安装引导后即可添加上游渠道、配置音色与凭证。' }}</p>
                         <div class="hero-actions">
                             <a class="btn btn-primary" href="/dashboard/voices">
                                 管理音色

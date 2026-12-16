@@ -78,9 +78,9 @@
                                     <tr>
                                         <th>Voice / 名称</th>
                                         <th>Channel / 渠道</th>
-                                        <th>Speaker</th>
-                                        <th>Resource / 资源</th>
-                                        <th>Model / 模型</th>
+                                        <th>上游标识</th>
+                                        <th>资源 / 遗留</th>
+                                        <th>模型</th>
                                         <th>Status / 状态</th>
                                         <th class="th-actions">Actions</th>
                                     </tr>
@@ -98,8 +98,8 @@
                                             </div>
                                         </td>
                                         <td data-label="渠道"><span class="pill pill-accent" v-if="v.channel_name">{{ v.channel_name }}</span><span class="text-mute" v-else>未归属</span></td>
-                                        <td data-label="Speaker"><span class="code-chip" :title="v.speaker">{{ v.speaker }}</span></td>
-                                        <td data-label="资源"><span class="code-chip" :title="v.resource_id">{{ v.resource_id }}</span></td>
+                                        <td data-label="上游标识"><span class="code-chip" :title="v.speaker">{{ v.speaker }}</span></td>
+                                        <td data-label="资源(遗留)"><span class="code-chip" :title="v.resource_id">{{ v.resource_id }}</span></td>
                                         <td data-label="模型"><span class="mono text-dim">{{ v.model || '—' }}</span></td>
                                         <td data-label="状态">
                                             <span class="pill" :class="v.enabled ? 'pill-success' : 'pill-mute'">
@@ -124,7 +124,7 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>
                             </div>
                             <div class="empty-title">从第一个声音开始</div>
-                            <div class="empty-desc">添加火山 TTS 音色，即可通过兼容接口调用。</div>
+                            <div class="empty-desc">添加音色并归属渠道，即可通过兼容接口调用。</div>
                             <button class="btn btn-primary" @click="openAdd">新增第一个音色</button>
                         </div>
 
@@ -153,11 +153,11 @@
                             <button class="btn-icon" @click="showAdd=false" title="关闭" aria-label="关闭" style="flex: 0; width: 40px;">×</button>
                         </div>
                         <div class="modal-body">
-                            <div class="settings-note" style="margin-bottom: 22px;">对外名称用于 API 的 voice 字段；Speaker 与资源 ID 则对应火山引擎上游配置。</div>
+                            <div class="settings-note" style="margin-bottom: 22px;">对外名称用于 API 的 <span class="mono">voice</span> 字段；右侧字段由所选渠道的适配器决定，上游凭证（含资源 ID）在渠道里配。</div>
                             <div class="grid-2">
                                 <div class="field" style="grid-column: 1 / -1;">
                                     <label>归属渠道 <span class="req">*</span></label>
-                                    <select v-model.number="form.channel_id">
+                                    <select v-model.number="form.channel_id" @change="onChannelChange">
                                         <option :value="0" disabled>选择该音色所属的渠道</option>
                                         <option v-for="c in channels" :key="c.id" :value="c.id">{{ c.name }}（{{ c.provider }}）</option>
                                     </select>
@@ -168,21 +168,24 @@
                                     <label>对外名称 (voice) <span class="req">*</span></label>
                                     <input v-model="form.name" placeholder="例如 qian" class="mono">
                                 </div>
+                                <!-- 音色字段由 /admin/providers 的 voice_specs 驱动，
+                                     火山 = Speaker + 模型；OpenAI/Azure = 只有 voice -->
                                 <div class="field">
-                                    <label>Speaker (火山音色 ID) <span class="req">*</span></label>
-                                    <input v-model="form.speaker" placeholder="S_xxx" class="mono">
+                                    <label>{{ formSpec.key_label }} <span class="req">*</span></label>
+                                    <input v-model="form.speaker" :placeholder="formSpec.key_placeholder || ''" class="mono">
+                                    <div v-if="formSpec.key_help" class="hint">{{ formSpec.key_help }}</div>
                                 </div>
-                                <div class="field">
-                                    <label>资源 ID</label>
-                                    <input v-model="form.resource_id" placeholder="seed-icl-2.0（火山渠道需要）" class="mono">
+                                <div v-if="formSpec.model_label" class="field">
+                                    <label>{{ formSpec.model_label }}</label>
+                                    <input v-model="form.model" :placeholder="formSpec.model_placeholder || ''" class="mono">
                                 </div>
-                                <div class="field">
-                                    <label>Model</label>
-                                    <input v-model="form.model" placeholder="seed-tts-2.0-standard" class="mono">
+                                <div v-if="formSpec.resource_id_label" class="field">
+                                    <label>{{ formSpec.resource_id_label }}</label>
+                                    <input v-model="form.resource_id" placeholder="留空则用渠道凭据" class="mono">
                                 </div>
                                 <div class="field">
                                     <label>语言</label>
-                                    <input v-model="form.language" placeholder="zh / en / ja" class="mono">
+                                    <input v-model="form.language" :placeholder="formSpec.language_hint || 'zh / en / ja'" class="mono">
                                 </div>
                                 <div class="field">
                                     <label>描述</label>
@@ -238,7 +241,22 @@
             const showAdd = ref(false);
             const adding = ref(false);
             const addErr = ref('');
-            const emptyForm = () => ({ channel_id: 0, name: '', speaker: '', resource_id: '', model: 'seed-tts-2.0-standard', language: '', description: '' });
+            // 音色字段规格：由适配器声明，换渠道自动切换标签/占位/是否显示模型
+            const voiceSpecs = ref({});
+            const loadVoiceSpecs = async () => {
+                try {
+                    const r = await http.get('/admin/providers');
+                    voiceSpecs.value = r.data.voice_specs || {};
+                } catch (e) { voiceSpecs.value = {}; }
+            };
+            const formProvider = computed(() => {
+                const c = channels.value.find(x => x.id === form.value.channel_id);
+                return c ? c.provider : '';
+            });
+            const formSpec = computed(() => voiceSpecs.value[formProvider.value]
+                || { key_label: '音色标识', key_placeholder: '上游音色 ID', language_hint: 'zh / en / ja' });
+
+            const emptyForm = () => ({ channel_id: 0, name: '', speaker: '', resource_id: '', model: '', language: '', description: '' });
             const form = ref(emptyForm());
 
             const loadOverview = async () => {
@@ -259,21 +277,30 @@
                 form.value = emptyForm();
                 if (channels.value.length === 1) form.value.channel_id = channels.value[0].id;
                 else if (channelFilter.value !== null) form.value.channel_id = channelFilter.value;
+                syncModelDefault();
                 addErr.value = '';
                 showAdd.value = true;
             };
+            // 该适配器声明了模型字段且用户没填时，用它的默认值（火山 seed-tts-2.0-standard）
+            const syncModelDefault = () => {
+                const spec = voiceSpecs.value[formProvider.value];
+                if (spec && spec.model_label && !form.value.model) form.value.model = spec.model_default || '';
+            };
+            const onChannelChange = () => { form.value.model = ''; syncModelDefault(); };
+
             const submitAdd = async () => {
                 addErr.value = '';
                 if (!form.value.channel_id) { addErr.value = '请选择归属渠道'; return; }
-                if (!form.value.name || !form.value.speaker) { addErr.value = '请填写对外名称和 Speaker'; return; }
+                if (!form.value.name || !form.value.speaker) { addErr.value = `请填写对外名称和 ${formSpec.value.key_label || '音色标识'}`; return; }
                 adding.value = true;
                 try {
                     await http.post('/voices', {
                         channel_id: form.value.channel_id,
                         name: form.value.name.trim(),
                         speaker: form.value.speaker.trim(),
-                        resource_id: (form.value.resource_id || '').trim(),
-                        model: (form.value.model || '').trim(),
+                        // 未声明的字段一律留空，避免给非火山渠道塞进去无意义的资源 ID/模型
+                        resource_id: formSpec.value.resource_id_label ? (form.value.resource_id || '').trim() : '',
+                        model: formSpec.value.model_label ? (form.value.model || '').trim() : '',
                         language: (form.value.language || '').trim(),
                         description: (form.value.description || '').trim(),
                     });
@@ -312,6 +339,7 @@
                 // 支持从渠道页跳转过来：?channel_id=<id>
                 const ch = new URLSearchParams(location.search).get('channel_id');
                 if (ch && Number(ch) > 0) channelFilter.value = Number(ch);
+                loadVoiceSpecs();
                 reloadAll();
             });
 
@@ -319,6 +347,7 @@
                 overview, voices, channels, actionErr,
                 voiceSearch, voiceFilter, channelFilter, filteredVoices,
                 showAdd, form, addErr, adding, openAdd, submitAdd, toggle, remove,
+                formSpec, voiceSpecs, onChannelChange,
                 reloadAll,
             };
         },

@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+### 音色字段也交给适配器:火山不再硬编码
+
+- `adapter/provider/voice.go`(新增):`VoiceSpec` + 可选接口 `VoiceSpecer`
+  (`KeyLabel` / `KeyPlaceholder` / `KeyHelp` / `ModelLabel` / `ModelDefault` /
+  `ResourceIDLabel` / `LanguageHint`),未实现时回退 `DefaultVoiceSpec()`
+- `volcano` / `openai` / `azure` 各自实现 `VoiceSpec()`
+- `GET /api/admin/providers` 增加 `voice_specs`,音色弹窗按「选中渠道的 provider」渲染:
+  标签与占位随适配器变;`model_label` 为空则不渲染模型;`resource_id_label` 为空则不渲染资源 ID,
+  提交时对应字段传空串(不再给非火山渠道写遗留值)
+- 音色表表头改为「上游标识 / 资源(遗留) / 模型」,不再写死 Speaker
+
+### 设置页去掉火山专属配置
+
+- 删除「当前火山 API Key / 替换 API Key / 默认资源 ID / Model」四块 ——
+  这些设置**运行时已无任何读取点**(渠道凭据才是唯一真源),留在页面上只会误导
+- 卡片改名「全局默认」,只保留 `default_format` / `sample_rate` 两项;
+  并给出「上游凭证已迁到渠道」的说明入口
+- 概览页、健康页里"火山引擎上游"等文案改为中性表述
+
 ### 适配器配置清单:新建渠道不再靠人记键名
 
 **问题**:管理端新建渠道只有「API Key」+「Scope」两个固定输入框,前端按 provider 硬编码提示

@@ -59,6 +59,20 @@ func (p *Provider) ConfigSchema() []provider.ConfigField {
 	}
 }
 
+// VoiceSpec 实现 provider.VoiceSpecer:火山用 Speaker(S_xxx)+可选模型,
+// 资源 ID 已上移到渠道凭据,音色级不再要求。
+func (p *Provider) VoiceSpec() provider.VoiceSpec {
+	return provider.VoiceSpec{
+		KeyLabel:         "Speaker（火山音色 ID）",
+		KeyPlaceholder:   "S_xxxxxxx",
+		KeyHelp:          "火山控制台的音色 ID;也可填复刻音色的 Speaker ID",
+		ModelLabel:       "模型",
+		ModelPlaceholder: "seed-tts-2.0-standard",
+		ModelDefault:     "seed-tts-2.0-standard",
+		LanguageHint:     "zh / en / ja",
+	}
+}
+
 // Synthesize 实现 provider.Provider:从归一化 Request 还原火山 Options 后执行合成。
 // 行为与原 Synthesis(controller 直接调用)完全一致,仅入口形态变化。
 func (p *Provider) Synthesize(ctx context.Context, req provider.Request, mtr provider.MetricsRecorder) (*dto.SynthesisResult, error) {

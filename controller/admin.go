@@ -362,6 +362,9 @@ func AdminProvidersHandler(w http.ResponseWriter, r *http.Request) {
 		// default/options/help/advanced)。前端据此渲染新建渠道表单,不再硬编码
 		// "火山填 resource_id、Azure 填 region"这类厂商知识。
 		"schemas": provider.SchemaMap(),
+		// voice_specs:每个适配器自报的"音色字段形状"(标识叫什么、要不要模型、
+		// 要不要音色级资源 ID)。前端据此渲染音色表单,不再写死 Speaker/资源 ID。
+		"voice_specs": provider.VoiceSpecMap(),
 	})
 }
 
