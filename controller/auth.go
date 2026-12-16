@@ -521,6 +521,8 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		"token":    tok,
 		"is_admin": u.IsAdmin,
 		"name":     u.Name,
+		// 密码是管理员代设的 → 前端直接进改密页,不给进工作区
+		"must_change_password": u.ForcePWChange,
 	})
 }
 

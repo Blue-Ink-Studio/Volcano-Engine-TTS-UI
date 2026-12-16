@@ -74,6 +74,8 @@ func MeHandler(w http.ResponseWriter, r *http.Request) {
 		"is_admin":   u.IsAdmin,   // 派生自 role
 		"status":     u.Status,
 		"created_at": u.CreatedAt,
+		// 前端据此前置判断：要不要先把用户赶去改密页（服务端已 403，这里只是少一次跳转）
+		"force_pw_change": u.ForcePWChange,
 	})
 }
 

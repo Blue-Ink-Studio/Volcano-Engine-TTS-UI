@@ -57,6 +57,14 @@
         return () => { suppress401 = Math.max(0, suppress401 - 1); };
     };
     http.interceptors.response.use(r => r, err => {
+        // 403 password_change_required:当前密码是管理员代设的,服务端只放行改密。
+        // 任何页面拉到这个 code 都直接送去改密页,不给"页面空着但不知道为啥"的体验。
+        if (err.response && err.response.status === 403 &&
+            err.response.data && err.response.data.error &&
+            err.response.data.error.code === 'password_change_required') {
+            if (location.pathname !== '/change-password') location.replace('/change-password');
+            return Promise.reject(err);
+        }
         if (err.response && err.response.status === 401 && suppress401 === 0) {
             clearKey();
             // 会话失效(JWT 过期/被吊销)统一回登录页,避免页面停在"加载失败"状态。

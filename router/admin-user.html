@@ -383,7 +383,7 @@
                                 <div class="field">
                                     <label>新密码（可选，留空则随机生成）</label>
                                     <input type="password" v-model="resetForm.newPassword" placeholder="留空 = 生成 16 位随机密码" autocomplete="new-password">
-                                    <div class="hint">重置后该用户所有已登录设备立即失效（token_version+1）；明文密码只显示一次。</div>
+                                    <div class="hint">重置后该用户所有已登录设备立即失效（token_version+1）；明文密码只显示一次，且该用户下次登录必须先改密才能使用系统。</div>
                                 </div>
                                 <div v-if="resetErr" class="alert alert-danger" style="margin-top: 14px;">
                                     <span class="alert-icon">⚠</span>
@@ -398,7 +398,7 @@
                                     <span class="alert-icon">⚠</span>
                                     <div class="alert-body">
                                         <div class="alert-title">密码已重置 —— 请立即复制，只显示这一次</div>
-                                        <div class="alert-desc">关闭后无法再次查看；旧密码与所有登录态均已失效。</div>
+                                        <div class="alert-desc">关闭后无法再次查看；旧密码与所有登录态均已失效。对方登录后会被要求先设置自己的密码。</div>
                                     </div>
                                 </div>
                                 <div class="key-reveal mono">{{ resetResult }}</div>

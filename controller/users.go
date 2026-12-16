@@ -49,16 +49,17 @@ func parsePagination(r *http.Request) (limit, offset int) {
 // userListItem 对应契约 GET /users 的 items 元素。
 // STAGE4 追加 balance / is_admin;STAGE5 追加 role / user_group（is_admin 改为派生）。
 type userListItem struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Status     int    `json:"status"`
-	UsedQuota  int64  `json:"used_quota"`
-	TokenCount int    `json:"token_count"`
-	Balance    int64  `json:"balance"`
-	Role       string `json:"role"`
-	UserGroup  string `json:"user_group"`
-	IsAdmin    bool   `json:"is_admin"` // 派生自 Role
-	CreatedAt  string `json:"created_at"`
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	Status        int    `json:"status"`
+	UsedQuota     int64  `json:"used_quota"`
+	TokenCount    int    `json:"token_count"`
+	Balance       int64  `json:"balance"`
+	Role          string `json:"role"`
+	UserGroup     string `json:"user_group"`
+	IsAdmin       bool   `json:"is_admin"` // 派生自 Role
+	ForcePWChange bool   `json:"force_pw_change"`
+	CreatedAt     string `json:"created_at"`
 }
 
 // userDetail 对应契约 GET /users/{id} 与 PATCH 的响应。
@@ -117,16 +118,17 @@ func UsersListHandler(w http.ResponseWriter, r *http.Request) {
 	items := make([]userListItem, 0, len(rows))
 	for _, it := range rows {
 		items = append(items, userListItem{
-			ID:         it.ID,
-			Name:       it.Name,
-			Status:     it.Status,
-			UsedQuota:  it.UsedQuota,
-			TokenCount: it.TokenCount,
-			Balance:    it.Balance,
-			Role:       it.Role,
-			UserGroup:  it.UserGroup,
-			IsAdmin:    it.IsAdmin,
-			CreatedAt:  it.CreatedAt,
+			ID:            it.ID,
+			Name:          it.Name,
+			Status:        it.Status,
+			UsedQuota:     it.UsedQuota,
+			TokenCount:    it.TokenCount,
+			Balance:       it.Balance,
+			Role:          it.Role,
+			UserGroup:     it.UserGroup,
+			IsAdmin:       it.IsAdmin,
+			ForcePWChange: it.ForcePWChange,
+			CreatedAt:     it.CreatedAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -243,9 +245,12 @@ func UsersCreateHandler(w http.ResponseWriter, r *http.Request) {
 		balance = int64(*req.Balance)
 	}
 
+	// 建号时带了密码 = 密码由管理员代设(用户不知道管理员是否留了副本),
+	// 一律打上 force_pw_change:首次登录只能改密,改完才具备任何能力。
 	newUser := store.User{
 		Name: req.Name, Status: status, PasswordHash: hash,
 		Role: role, UserGroup: userGroup,
+		ForcePWChange: hash != "",
 	}
 	var id int64
 	var err error
@@ -287,6 +292,8 @@ func UsersCreateHandler(w http.ResponseWriter, r *http.Request) {
 		"role":       u.Role,
 		"user_group": u.UserGroup,
 		"is_admin":   u.IsAdmin, // 派生自 role
+		// 前端据此提示"该账号首次登录必须改密"
+		"force_pw_change": u.ForcePWChange,
 	})
 }
 
@@ -793,7 +800,8 @@ func UsersPasswordResetHandler(w http.ResponseWriter, r *http.Request) {
 			"hash password failed", "server_error", "internal_error")
 		return
 	}
-	ver, err := s.UserSetPassword(id, hash)
+	// 管理员重置出来的密码同理:经第三人之手,用户必须先改掉
+	ver, err := s.UserSetPasswordWithForce(id, hash, true)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			sendNotFound(w, "user not found")

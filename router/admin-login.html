@@ -120,6 +120,11 @@
                         loginErr.value = '该账号尚未设置密码，请先在服务器本机完成设密后再登录。';
                         return;
                     }
+                    // 密码是管理员代设的：先改密，改完才进工作区（服务端也拦了所有业务接口）
+                    if (r && r.must_change_password) {
+                        location.replace('/change-password');
+                        return;
+                    }
                     location.replace(afterLogin);
                 } catch (e) {
                     const st = e.response?.status;

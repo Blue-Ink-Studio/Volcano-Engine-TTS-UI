@@ -80,6 +80,11 @@
                                     <span class="pill" :class="statusClass(u.status)">
                                         <span class="pill-dot"></span>{{ statusText(u.status) }}
                                     </span>
+                                    <!-- 初始密码还是管理员给的:该用户登录后必须先改密,此刻调不了任何接口 -->
+                                    <span v-if="u.force_pw_change" class="pill pill-warning" style="margin-left:6px;"
+                                          title="初始密码由管理员代设，用户首次登录会被强制改密">
+                                        <span class="pill-dot"></span>待改密
+                                    </span>
                                 </td>
                                 <td data-label="余额">
                                     <span class="cell-mono" :class="balClass(u.balance)">{{ fmtBal(u.balance) }}</span>
@@ -167,7 +172,7 @@
                                 <div class="field">
                                     <label>初始密码（可选）</label>
                                     <input type="password" v-model="form.password" placeholder="留空则走「首次设密」流程" autocomplete="new-password">
-                                    <div class="hint">填入后用户可直接用该密码登录；留空则登录时需先设置密码（同 default 用户）。</div>
+                                    <div class="hint">你填的密码你自己也知道。填了的话，该用户首次登录会被强制改密（改完才能调接口）；留空则需先在服务器本机设密。</div>
                                 </div>
                                 <div class="field">
                                     <label>初始余额（可选）</label>

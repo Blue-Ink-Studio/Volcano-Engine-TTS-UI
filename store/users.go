@@ -127,8 +127,11 @@ type User struct {
 	IsAdmin      bool   `json:"is_admin"` // 派生:RoleIsAdmin(Role)
 	Balance      int64  `json:"balance"`
 	TokenVersion int64  `json:"token_version"`
-	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
+	// ForcePWChange 表示当前密码是"别人给的"（管理员建号或重置时设的），
+	// 用户必须先自行改密才能使用系统。用户自己改密后自动清零。
+	ForcePWChange bool   `json:"force_pw_change"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 // userColumns 是 users 表的统一 SELECT 列顺序;
@@ -136,18 +139,20 @@ type User struct {
 //
 // ⚠️ STAGE5 起**不再 SELECT `is_admin`**(冻结列,运行期一律不读,见契约 §6.1);
 // `IsAdmin` 由 Role 派生。迁移路径仍可读该列(它是历史输入),见 db.go 的回填。
-const userColumns = `id, name, status, quota, used_quota, password_hash, role, user_group, balance, token_version, created_at, updated_at`
+const userColumns = `id, name, status, quota, used_quota, password_hash, role, user_group, balance, token_version, force_pw_change, created_at, updated_at`
 
 // scanUser 按 userColumns 的顺序把一行扫成 User。
 func scanUser(r scanner) (User, error) {
 	var u User
+	var forcePW int
 	err := r.Scan(&u.ID, &u.Name, &u.Status, &u.Quota, &u.UsedQuota,
-		&u.PasswordHash, &u.Role, &u.UserGroup, &u.Balance, &u.TokenVersion,
+		&u.PasswordHash, &u.Role, &u.UserGroup, &u.Balance, &u.TokenVersion, &forcePW,
 		&u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		return u, err
 	}
 	u.IsAdmin = RoleIsAdmin(u.Role)
+	u.ForcePWChange = forcePW != 0
 	return u, nil
 }
 
@@ -187,9 +192,9 @@ func insertUser(e execer, u User) (int64, error) {
 	}
 
 	res, err := e.Exec(`
-		INSERT INTO users (name, status, quota, used_quota, password_hash, role, user_group, is_admin, balance, token_version, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0, datetime('now'), datetime('now'))`,
-		u.Name, u.Status, u.Quota, u.UsedQuota, u.PasswordHash, u.Role, u.UserGroup, u.Balance)
+		INSERT INTO users (name, status, quota, used_quota, password_hash, role, user_group, is_admin, balance, token_version, force_pw_change, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, datetime('now'), datetime('now'))`,
+		u.Name, u.Status, u.Quota, u.UsedQuota, u.PasswordHash, u.Role, u.UserGroup, u.Balance, boolToInt(u.ForcePWChange))
 	if err != nil {
 		if isUniqueViolation(err) {
 			return 0, ErrDuplicate
@@ -343,7 +348,7 @@ func (s *Store) UserSearch(search string, limit, offset int) ([]UserListItem, in
 
 	q := `SELECT u.id, u.name, u.status, u.quota, u.used_quota,
 	             u.password_hash, u.role, u.user_group, u.balance, u.token_version,
-	             u.created_at, u.updated_at,
+	             u.created_at, u.updated_at, u.force_pw_change,
 	             (SELECT COUNT(*) FROM tokens t WHERE t.user_id = u.id AND t.status = 1)
 	      FROM users u` + where + ` ORDER BY u.id ASC LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
@@ -356,12 +361,14 @@ func (s *Store) UserSearch(search string, limit, offset int) ([]UserListItem, in
 	out := make([]UserListItem, 0, limit)
 	for rows.Next() {
 		var it UserListItem
+		var forcePW int
 		if err := rows.Scan(&it.ID, &it.Name, &it.Status, &it.Quota, &it.UsedQuota,
 			&it.PasswordHash, &it.Role, &it.UserGroup, &it.Balance, &it.TokenVersion,
-			&it.CreatedAt, &it.UpdatedAt, &it.TokenCount); err != nil {
+			&it.CreatedAt, &it.UpdatedAt, &forcePW, &it.TokenCount); err != nil {
 			return nil, 0, fmt.Errorf("store: user search scan: %w", err)
 		}
 		it.IsAdmin = RoleIsAdmin(it.Role) // 派生,不读 is_admin 列
+		it.ForcePWChange = forcePW != 0
 		out = append(out, it)
 	}
 	if err := rows.Err(); err != nil {
@@ -550,9 +557,18 @@ func (s *Store) UserAddBalance(userID, delta int64, typ, source, remark string) 
 // hash 必须是完整 bcrypt 串;空串表示清空密码(仅特殊场景,正常流程不应传入)。
 // 软删或不存在 → ErrNotFound。
 func (s *Store) UserSetPassword(userID int64, hash string) (int64, error) {
+	return s.UserSetPasswordWithForce(userID, hash, false)
+}
+
+// UserSetPasswordWithForce 同 UserSetPassword,但可指定「这颗密码是别人给的」。
+//
+// force=true 用于管理员建号代设密码、管理员重置密码两条路 —— 密码经过
+// 第三人之手,登录后必须先改掉;用户自助改密走 force=false(见 MePasswordHandler)。
+func (s *Store) UserSetPasswordWithForce(userID int64, hash string, force bool) (int64, error) {
 	res, err := s.db.Exec(`
-		UPDATE users SET password_hash = ?, token_version = token_version + 1, updated_at = datetime('now')
-		WHERE id = ? AND status <> ?`, hash, userID, UserDeleteStatus)
+		UPDATE users SET password_hash = ?, token_version = token_version + 1,
+		       force_pw_change = ?, updated_at = datetime('now')
+		WHERE id = ? AND status <> ?`, hash, boolToInt(force), userID, UserDeleteStatus)
 	if err != nil {
 		return 0, fmt.Errorf("store: set password user=%d: %w", userID, err)
 	}

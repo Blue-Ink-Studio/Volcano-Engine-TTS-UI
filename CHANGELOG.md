@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+### 管理员代设的初始密码必须首登改密(schema v9)
+
+新增用户时可以直接填初始密码 —— 这颗密码**管理员自己也知道**,该账号名下的调用
+就无法归因到用户本人;而且没有任何机制要求用户改掉它,同一颗初始密码会被长期共用。
+
+- `users` 补 `force_pw_change`(schema v9,`ensureColumn` 幂等,老库全为 0 不受影响)
+- 建号带密码、管理员重置密码 → 置位;用户经 `POST /api/me/password` 自己改密 → 清零
+- 登录响应与 `GET /api/me` 带 `must_change_password` / `force_pw_change`
+- 会话层硬拦:标记未清时,除 `GET /api/me`、`POST /api/me/password`、
+  `POST /api/auth/logout` 外一律 `403 password_change_required`(管理接口同样如此,
+  所以"待改密"的账号连令牌都建不了)
+- 新页面 `/change-password`:登录后自动落这里,改完按角色进 `/dashboard` 或 `/portal`;
+  任何页面拉到 403 `password_change_required` 也会被送到这里
+- 用户列表加「待改密」徽章,建号/重置弹窗文案写明"对方登录后必须先改密"
+- 实测:建号带密码 → 登录 `must_change_password=true` → 业务接口 403 → 改密 200 →
+  业务接口 200;管理员重置后再次 403
+
 ### 修复「点了登出还是登录状态」:登出改为表单整页提交
 
 窄屏(`≤760px`)下 `admin.css` 会把 `.sidebar-foot` 整块隐藏,而刷新/登出按钮恰好

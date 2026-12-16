@@ -32,6 +32,9 @@ type SessionCaller struct {
 	Role         string // owner / admin / user
 	IsAdmin      bool   // 派生:RoleIsAdmin(Role)
 	TokenVersion int64
+	// MustChangePassword 表示当前密码是管理员代设的(建号或重置)。
+	// 会话维度的表现:除改密/登出/读身份外,一律 403 password_change_required。
+	MustChangePassword bool
 }
 
 type sessionCtxKey struct{}
@@ -67,6 +70,9 @@ const (
 	SessionCodeRevoked   = "session_revoked"
 	SessionCodeDisabled  = "user_disabled"
 	SessionCodeAdminOnly = "admin_required"
+	// SessionCodePWChangeRequired:初始密码是管理员代设的,必须先自己改密。
+	// 前端见到它统一跳 /change-password。
+	SessionCodePWChangeRequired = "password_change_required"
 )
 
 // bearerToken 取 `Authorization: Bearer <tok>` 的值;非该形式返回 ""。
@@ -233,11 +239,12 @@ func resolveSession(r *http.Request) (*SessionCaller, int, string) {
 		return nil, http.StatusUnauthorized, SessionCodeRevoked
 	}
 	return &SessionCaller{
-		UserID:       u.ID,
-		Name:         u.Name,
-		Role:         u.Role,
-		IsAdmin:      u.IsAdmin, // store 层已按 role 派生
-		TokenVersion: u.TokenVersion,
+		UserID:             u.ID,
+		Name:               u.Name,
+		Role:               u.Role,
+		IsAdmin:            u.IsAdmin, // store 层已按 role 派生
+		TokenVersion:       u.TokenVersion,
+		MustChangePassword: u.ForcePWChange,
 	}, 0, ""
 }
 
@@ -252,6 +259,8 @@ func sessionMessage(code string) string {
 		return "user disabled"
 	case SessionCodeAdminOnly:
 		return "admin privilege required"
+	case SessionCodePWChangeRequired:
+		return "password must be changed before using this account"
 	default:
 		return "invalid session token"
 	}
@@ -285,8 +294,34 @@ func ValidateSession(next http.Handler) http.Handler {
 			denySession(w, r, status, code, sessionMessage(code))
 			return
 		}
+		if pwChangeBlocked(w, r, sc) {
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(WithSessionCaller(r.Context(), sc)))
 	})
+}
+
+// pwChangeBlocked 拦住「密码还是管理员给的」的会话。
+//
+// 只放行三条路:读自己的身份(GET /api/me)、改密(POST /api/me/password)、
+// 登出(POST /api/auth/logout)。其余(建令牌、调 TTS、进管理页、改余额…)
+// 全部 403 password_change_required —— 换句话说,这颗账号在改密之前没有实际能力,
+// 被第三人拿去也调不了任何东西。
+//
+// 页面壳(/dashboard、/portal)不经过这两个中间件,所以用户能看到页面骨架,
+// 但页面里每个数据请求都会被拦下,前端据此跳 /change-password。
+func pwChangeBlocked(w http.ResponseWriter, r *http.Request, sc *SessionCaller) bool {
+	if sc == nil || !sc.MustChangePassword {
+		return false
+	}
+	switch r.URL.Path {
+	case "/api/auth/logout", "/api/me/password":
+		return false
+	case "/api/me":
+		return r.Method != http.MethodGet
+	}
+	denySession(w, r, http.StatusForbidden, SessionCodePWChangeRequired, sessionMessage(SessionCodePWChangeRequired))
+	return true
 }
 
 // RequireAdminOrJWT 是管理接口(/api/admin/*、/dashboard*)的统一鉴权层(决策 #16)。
@@ -311,6 +346,9 @@ func RequireAdminOrJWT(next http.Handler) http.Handler {
 		}
 
 		sc, status, code := resolveSession(r)
+		if sc != nil && pwChangeBlocked(w, r, sc) {
+			return
+		}
 		switch {
 		case sc != nil && sc.IsAdmin:
 			next.ServeHTTP(w, r.WithContext(WithSessionCaller(r.Context(), sc)))

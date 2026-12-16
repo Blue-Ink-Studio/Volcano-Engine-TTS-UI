@@ -39,7 +39,8 @@ import (
 //	    channels 补 default_voice、废弃 settings.default_speaker、清空历史音色
 //	8 → 删除 voices.resource_id:资源 ID 归渠道凭据(scope.resource_id),
 //	    音色级那一份从未是事实来源,却会在请求路径上覆盖渠道配置(见 tts.go)
-const schemaVersion = 8
+//	9 → users 补 force_pw_change:管理员代设的初始密码,首次登录必须自行改掉
+const schemaVersion = 9
 
 // stage5SchemaVersion 是引入「is_admin → role 一次性回填」的那个版本号。
 //
@@ -504,6 +505,17 @@ func (s *Store) migrate() error {
 		if err := s.dropVoiceResourceIDColumn(); err != nil {
 			log.Printf("[store] WARN: 删除 voices.resource_id 失败,不阻断启动(下次启动重跑): %v", err)
 		}
+	}
+
+	// ===== 强制改密标记(STAGE8)=====
+	//
+	// 管理员建号或重置密码时设的初始密码,管理员本人是知道的 —— 这样的账号
+	// 在审计上无法把调用归因到用户本人。加一个标记:登录后只放行改密,
+	// 用户自己换过密码才算这颗账号真正属于他。
+	// ensureColumn 自身幂等,不需要版本门控。
+	if err := s.ensureColumn("users", "force_pw_change",
+		`force_pw_change INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
 	}
 
 	// 版本记账(与回填的原子标记互为兜底;此处 INSERT OR IGNORE 幂等)。

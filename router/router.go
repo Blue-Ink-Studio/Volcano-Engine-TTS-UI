@@ -25,6 +25,9 @@ var adminHTML []byte
 //go:embed admin-login.html
 var adminLoginHTML []byte
 
+//go:embed change-password.html
+var changePasswordHTML []byte
+
 //go:embed admin-voices.html
 var adminVoicesHTML []byte
 
@@ -159,6 +162,9 @@ func Setup() *mux.Router {
 	//
 	// /login = /dashboard/login 的别名(决策 D15/D7):同一个升级后的双 tab 页面。
 	r.HandleFunc("/login", serveAdmin(adminLoginHTML)).Methods("GET")
+	// 强制改密页:密码是管理员代设的账号,登录后落在这里。
+	// 页面壳公开(壳里无数据),真正的闸门在服务端 —— 未改密前所有业务接口 403。
+	r.HandleFunc("/change-password", serveAdmin(changePasswordHTML)).Methods("GET")
 	// 注册页公开:能否注册由 GET /api/auth/register-status 决定(决策 D22)。
 	r.HandleFunc("/register", serveAdmin(registerHTML)).Methods("GET")
 	// 门户页面壳公开(决策 X10):壳里不含任何数据,数据全部来自 JWT 网关后的
