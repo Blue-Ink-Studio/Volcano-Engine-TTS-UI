@@ -183,7 +183,9 @@ func main() {
 			log.Printf("Starting ByteDance TTS to OpenAI API Adapter Server")
 			log.Printf("Listening on port: %s", setting.Server.Port)
 			log.Printf("OpenAI TTS endpoint: http://localhost:%s/v1/audio/speech", setting.Server.Port)
-			log.Printf("Admin WebUI: http://localhost:%s/admin", setting.Server.Port)
+			// 管理入口在 v0.3.0 已迁至 /dashboard;/admin 是保留的 301 永久重定向别名。
+			// 日志直接打新路径,省掉一次跳转。
+			log.Printf("Admin WebUI: http://localhost:%s/dashboard", setting.Server.Port)
 		}
 		log.Printf("Health check(匿名存活探针): http://localhost:%s/healthz", setting.Server.Port)
 		if middleware.MetricsAllowListConfigured() {
